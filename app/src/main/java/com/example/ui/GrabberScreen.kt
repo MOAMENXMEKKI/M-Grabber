@@ -1,18 +1,16 @@
 package com.example.ui
 
-import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.foundation.BorderStroke
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -20,79 +18,120 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Download
-import androidx.compose.material.icons.outlined.AudioFile
-import androidx.compose.material.icons.outlined.AutoAwesome
-import androidx.compose.material.icons.outlined.Clear
-import androidx.compose.material.icons.outlined.ContentPaste
-import androidx.compose.material.icons.outlined.Cookie
-import androidx.compose.material.icons.outlined.DeleteOutline
-import androidx.compose.material.icons.outlined.DeleteSweep
-import androidx.compose.material.icons.outlined.Link
-import androidx.compose.material.icons.outlined.UploadFile
-import androidx.compose.material.icons.outlined.Videocam
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material.icons.outlined.Folder
+import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.Menu
+import androidx.compose.material.icons.outlined.VerticalAlignBottom
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Bolt
+import androidx.compose.material.icons.rounded.ChevronLeft
+import androidx.compose.material.icons.rounded.CleaningServices
+import androidx.compose.material.icons.rounded.Clear
+import androidx.compose.material.icons.rounded.ContentPaste
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Folder
+import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.KeyboardDoubleArrowLeft
+import androidx.compose.material.icons.rounded.Link
+import androidx.compose.material.icons.rounded.Menu
+import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.Notifications
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.VerticalAlignBottom
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDirection
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.data.DownloadItem
 import com.example.data.DownloadMode
 import com.example.data.DownloadStatus
 import com.example.data.EngineStatus
-import com.example.engine.UrlSupport
+import com.example.data.SavedMediaFile
+import com.example.ui.components.ClayCircleButton
+import com.example.ui.components.ClayDashedDivider
+import com.example.ui.components.ClayEmptyMessageCard
+import com.example.ui.components.ClayPastelBackground
+import com.example.ui.components.ClaySwitchSettingRow
 import com.example.ui.components.DownloadItemCard
-import com.example.ui.theme.StatusSuccess
-import com.example.ui.theme.StatusWarning
+import com.example.ui.components.DownloadsTabContent
+import com.example.ui.components.FilesTabContent
+import com.example.ui.components.PlatformClayBadge
+import com.example.ui.components.SettingsTabContent
+import com.example.ui.components.clayColoredButton
+import com.example.ui.components.clayInsetWell
+import com.example.ui.components.claySurface
+import com.example.ui.theme.ClayBackground
+import com.example.ui.theme.ClayHighlightWhite
+import com.example.ui.theme.ClayInk
+import com.example.ui.theme.ClayInkMuted
+import com.example.ui.theme.ClayInkSubtle
+import com.example.ui.theme.CoralBase
+import com.example.ui.theme.CoralDeep
+import com.example.ui.theme.CoralShadow
+import com.example.ui.theme.CoralSoftBg
+import com.example.ui.theme.CoralTop
+import com.example.ui.theme.TealBase
+import com.example.ui.theme.TealDeep
+import com.example.ui.theme.TealShadow
+import com.example.ui.theme.TealSoftBg
+import com.example.ui.theme.TealSoftText
+import com.example.ui.theme.TealTop
+
+enum class GrabberTab(
+  val labelAr: String,
+  val selectedIcon: ImageVector,
+  val unselectedIcon: ImageVector,
+  val tag: String,
+) {
+  HOME("الرئيسية", Icons.Rounded.Home, Icons.Outlined.Home, "nav_home"),
+  DOWNLOADS("تنزيلاتي", Icons.Rounded.VerticalAlignBottom, Icons.Outlined.VerticalAlignBottom, "nav_downloads"),
+  FILES("الملفات", Icons.Rounded.Folder, Icons.Outlined.Folder, "nav_files"),
+  SETTINGS("الإعدادات", Icons.Rounded.Menu, Icons.Outlined.Menu, "nav_settings"),
+}
 
 @Composable
 fun GrabberScreen(
+  activeTab: GrabberTab,
+  onTabSelected: (GrabberTab) -> Unit,
   urlInput: String,
   onUrlInputChange: (String) -> Unit,
   selectedMode: DownloadMode,
@@ -105,747 +144,868 @@ fun GrabberScreen(
   cookiesSizeLabel: String,
   engineStatus: EngineStatus,
   downloads: List<DownloadItem>,
+  savedFiles: List<SavedMediaFile>,
+  isLoadingFiles: Boolean,
   snackbarHostState: SnackbarHostState,
   onPasteClick: () -> Unit,
   onDownloadClick: () -> Unit,
+  onPlatformHintClick: (String) -> Unit,
   onImportCookiesClick: () -> Unit,
   onDeleteCookiesClick: () -> Unit,
+  onRefreshFiles: () -> Unit,
   onRetryItem: (String) -> Unit,
   onDismissItem: (String) -> Unit,
   onClearFinished: () -> Unit,
+  onShowStatusMessage: (String) -> Unit,
   modifier: Modifier = Modifier,
 ) {
-  val hasFinishedItems =
-    downloads.any { it.status == DownloadStatus.DONE || it.status == DownloadStatus.FAILED }
+  val activeCount =
+    downloads.count { it.status == DownloadStatus.RUNNING || it.status == DownloadStatus.QUEUED }
 
   Scaffold(
     modifier = modifier.fillMaxSize(),
-    containerColor = MaterialTheme.colorScheme.background,
-    contentWindowInsets = WindowInsets.safeDrawing,
-    snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
-  ) { innerPadding ->
-    Box(
-      modifier =
-        Modifier.fillMaxSize()
-          .background(
-            Brush.verticalGradient(
-              colors =
-                listOf(
-                  MaterialTheme.colorScheme.primary.copy(alpha = 0.08f),
-                  MaterialTheme.colorScheme.background,
-                  MaterialTheme.colorScheme.background,
-                ),
-            ),
-          )
-          .padding(innerPadding),
-    ) {
-      BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-        val isWide = maxWidth >= 680.dp
-
-        if (isWide) {
-          Row(
-            modifier = Modifier.fillMaxSize().padding(horizontal = 20.dp, vertical = 12.dp),
-            horizontalArrangement = Arrangement.spacedBy(20.dp),
-          ) {
-            Column(
-              modifier = Modifier.weight(0.46f).verticalScroll(rememberScrollState()),
-              verticalArrangement = Arrangement.spacedBy(16.dp),
-            ) {
-              HeaderBar(engineStatus = engineStatus)
-              UrlInputCard(
+    containerColor = ClayBackground,
+    contentWindowInsets = WindowInsets(0, 0, 0, 0),
+    snackbarHost = {
+      SnackbarHost(
+        hostState = snackbarHostState,
+        modifier = Modifier.navigationBarsPadding().padding(bottom = 86.dp),
+      )
+    },
+  ) { _ ->
+    ClayPastelBackground {
+      Box(
+        modifier =
+          Modifier.fillMaxSize()
+            .statusBarsPadding()
+            .widthIn(max = 560.dp)
+            .align(Alignment.TopCenter),
+      ) {
+        AnimatedContent(
+          targetState = activeTab,
+          transitionSpec = { fadeIn() togetherWith fadeOut() },
+          label = "grabber_tab_content",
+          modifier = Modifier.fillMaxSize(),
+        ) { tab ->
+          when (tab) {
+            GrabberTab.HOME -> {
+              HomeTabContent(
                 urlInput = urlInput,
                 onUrlInputChange = onUrlInputChange,
                 selectedMode = selectedMode,
                 onModeSelected = onModeSelected,
-                onPasteClick = onPasteClick,
-                onDownloadClick = onDownloadClick,
-              )
-              SettingsAndCookiesCard(
                 autoStartEnabled = autoStartEnabled,
                 onAutoStartChange = onAutoStartChange,
                 clearClipboardEnabled = clearClipboardEnabled,
                 onClearClipboardChange = onClearClipboardChange,
-                hasCookies = hasCookies,
-                cookiesSizeLabel = cookiesSizeLabel,
-                onImportCookiesClick = onImportCookiesClick,
-                onDeleteCookiesClick = onDeleteCookiesClick,
-              )
-              Spacer(modifier = Modifier.height(16.dp))
-            }
-
-            LazyColumn(
-              modifier = Modifier.weight(0.54f),
-              contentPadding = PaddingValues(bottom = 24.dp),
-              verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-              item {
-                DownloadsHeader(
-                  totalCount = downloads.size,
-                  activeCount =
-                    downloads.count {
-                      it.status == DownloadStatus.RUNNING || it.status == DownloadStatus.QUEUED
-                    },
-                  hasFinishedItems = hasFinishedItems,
-                  onClearFinished = onClearFinished,
-                )
-              }
-              if (downloads.isEmpty()) {
-                item { EmptyDownloadsCard() }
-              } else {
-                items(downloads, key = { it.id }) { item ->
-                  DownloadItemCard(
-                    item = item,
-                    onRetry = { onRetryItem(item.id) },
-                    onDismiss = { onDismissItem(item.id) },
-                  )
-                }
-              }
-            }
-          }
-        } else {
-          LazyColumn(
-            modifier =
-              Modifier.fillMaxSize()
-                .widthIn(max = 600.dp)
-                .align(Alignment.TopCenter),
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
-          ) {
-            item { HeaderBar(engineStatus = engineStatus) }
-
-            item {
-              UrlInputCard(
-                urlInput = urlInput,
-                onUrlInputChange = onUrlInputChange,
-                selectedMode = selectedMode,
-                onModeSelected = onModeSelected,
+                engineStatus = engineStatus,
+                downloads = downloads,
+                activeCount = activeCount,
                 onPasteClick = onPasteClick,
                 onDownloadClick = onDownloadClick,
+                onPlatformHintClick = onPlatformHintClick,
+                onOpenSettings = { onTabSelected(GrabberTab.SETTINGS) },
+                onViewAllDownloads = { onTabSelected(GrabberTab.DOWNLOADS) },
+                onRetryItem = onRetryItem,
+                onDismissItem = onDismissItem,
+                onBellClick = {
+                  val msg =
+                    when (engineStatus) {
+                      EngineStatus.Initializing -> "جاري تهيئة yt-dlp و FFmpeg…"
+                      EngineStatus.Updating -> "جاري تحديث yt-dlp…"
+                      EngineStatus.Ready -> "المحرك جاهز للاستخدام بأعلى جودة"
+                      EngineStatus.Updated -> "yt-dlp محدّث إلى أحدث إصدار"
+                      is EngineStatus.FallbackOnly -> "يعمل الآن بالوضع الاحتياطي"
+                    }
+                  onShowStatusMessage(msg)
+                },
               )
             }
-
-            item {
-              SettingsAndCookiesCard(
-                autoStartEnabled = autoStartEnabled,
-                onAutoStartChange = onAutoStartChange,
-                clearClipboardEnabled = clearClipboardEnabled,
-                onClearClipboardChange = onClearClipboardChange,
-                hasCookies = hasCookies,
-                cookiesSizeLabel = cookiesSizeLabel,
-                onImportCookiesClick = onImportCookiesClick,
-                onDeleteCookiesClick = onDeleteCookiesClick,
-              )
-            }
-
-            item {
-              DownloadsHeader(
-                totalCount = downloads.size,
-                activeCount =
-                  downloads.count {
-                    it.status == DownloadStatus.RUNNING || it.status == DownloadStatus.QUEUED
-                  },
-                hasFinishedItems = hasFinishedItems,
+            GrabberTab.DOWNLOADS -> {
+              DownloadsTabContent(
+                downloads = downloads,
+                onRetryItem = onRetryItem,
+                onDismissItem = onDismissItem,
                 onClearFinished = onClearFinished,
               )
             }
-
-            if (downloads.isEmpty()) {
-              item { EmptyDownloadsCard() }
-            } else {
-              items(downloads, key = { it.id }) { item ->
-                DownloadItemCard(
-                  item = item,
-                  onRetry = { onRetryItem(item.id) },
-                  onDismiss = { onDismissItem(item.id) },
-                )
-              }
+            GrabberTab.FILES -> {
+              FilesTabContent(
+                files = savedFiles,
+                isLoading = isLoadingFiles,
+                onRefresh = onRefreshFiles,
+              )
             }
-
-            item { Spacer(modifier = Modifier.height(16.dp)) }
+            GrabberTab.SETTINGS -> {
+              SettingsTabContent(
+                autoStartEnabled = autoStartEnabled,
+                onAutoStartChange = onAutoStartChange,
+                clearClipboardEnabled = clearClipboardEnabled,
+                onClearClipboardChange = onClearClipboardChange,
+                hasCookies = hasCookies,
+                cookiesSizeLabel = cookiesSizeLabel,
+                engineStatus = engineStatus,
+                onImportCookiesClick = onImportCookiesClick,
+                onDeleteCookiesClick = onDeleteCookiesClick,
+              )
+            }
           }
         }
-      }
-    }
-  }
-}
 
-@Composable
-private fun HeaderBar(engineStatus: EngineStatus) {
-  Row(
-    modifier = Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 2.dp),
-    verticalAlignment = Alignment.CenterVertically,
-    horizontalArrangement = Arrangement.spacedBy(12.dp),
-  ) {
-    Image(
-      painter = painterResource(id = R.drawable.grabber_icon_fg_1797628982033),
-      contentDescription = stringResource(R.string.cd_app_logo),
-      contentScale = ContentScale.Crop,
-      modifier = Modifier.size(46.dp).clip(RoundedCornerShape(14.dp)),
-    )
-
-    Column(modifier = Modifier.weight(1f)) {
-      Text(
-        text = stringResource(R.string.app_name),
-        style = MaterialTheme.typography.titleLarge.copy(textDirection = TextDirection.Ltr),
-        color = MaterialTheme.colorScheme.onSurface,
-      )
-      Text(
-        text = stringResource(R.string.app_subtitle),
-        style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-      )
-    }
-
-    EngineStatusBadge(status = engineStatus)
-  }
-}
-
-@Composable
-private fun EngineStatusBadge(status: EngineStatus) {
-  val (label, color, showSpinner) =
-    when (status) {
-      EngineStatus.Initializing ->
-        Triple(stringResource(R.string.engine_initializing), MaterialTheme.colorScheme.primary, true)
-      EngineStatus.Updating ->
-        Triple(stringResource(R.string.engine_updating), MaterialTheme.colorScheme.primary, true)
-      EngineStatus.Ready ->
-        Triple(stringResource(R.string.engine_ready), StatusSuccess, false)
-      EngineStatus.Updated ->
-        Triple(stringResource(R.string.engine_updated), StatusSuccess, false)
-      is EngineStatus.FallbackOnly ->
-        Triple(stringResource(R.string.engine_fallback_only), StatusWarning, false)
-    }
-
-  Surface(
-    shape = RoundedCornerShape(999.dp),
-    color = color.copy(alpha = 0.14f),
-    border = BorderStroke(1.dp, color.copy(alpha = 0.3f)),
-  ) {
-    Row(
-      modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-      verticalAlignment = Alignment.CenterVertically,
-      horizontalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-      if (showSpinner) {
-        CircularProgressIndicator(
-          modifier = Modifier.size(12.dp),
-          strokeWidth = 1.8.dp,
-          color = color,
+        // Exact floating 3D clay bottom navigation bar
+        FloatingClayBottomNav(
+          activeTab = activeTab,
+          onTabSelected = onTabSelected,
+          modifier =
+            Modifier.align(Alignment.BottomCenter)
+              .navigationBarsPadding()
+              .padding(horizontal = 16.dp, vertical = 12.dp),
         )
-      } else {
-        Box(modifier = Modifier.size(7.dp).clip(CircleShape).background(color))
       }
-      Text(
-        text = label,
-        style = MaterialTheme.typography.labelSmall,
-        color = color,
-        maxLines = 1,
-      )
     }
   }
 }
 
 @Composable
-private fun UrlInputCard(
+private fun HomeTabContent(
   urlInput: String,
   onUrlInputChange: (String) -> Unit,
   selectedMode: DownloadMode,
   onModeSelected: (DownloadMode) -> Unit,
+  autoStartEnabled: Boolean,
+  onAutoStartChange: (Boolean) -> Unit,
+  clearClipboardEnabled: Boolean,
+  onClearClipboardChange: (Boolean) -> Unit,
+  engineStatus: EngineStatus,
+  downloads: List<DownloadItem>,
+  activeCount: Int,
   onPasteClick: () -> Unit,
   onDownloadClick: () -> Unit,
+  onPlatformHintClick: (String) -> Unit,
+  onOpenSettings: () -> Unit,
+  onViewAllDownloads: () -> Unit,
+  onRetryItem: (String) -> Unit,
+  onDismissItem: (String) -> Unit,
+  onBellClick: () -> Unit,
 ) {
-  val detectedPlatform =
-    remember(urlInput) {
-      val extracted = UrlSupport.extractUrl(urlInput)
-      if (extracted != null && UrlSupport.isSupported(extracted)) {
-        UrlSupport.detectPlatform(extracted)
-      } else {
-        null
+  LazyColumn(
+    modifier = Modifier.fillMaxSize(),
+    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 108.dp),
+    verticalArrangement = Arrangement.spacedBy(16.dp),
+  ) {
+    // 1. Exact Top Header Bar
+    item {
+      ClayHeaderBar(
+        hasUpdateDot = engineStatus is EngineStatus.Updating || engineStatus is EngineStatus.FallbackOnly,
+        onBellClick = onBellClick,
+        onSettingsClick = onOpenSettings,
+      )
+    }
+
+    // 2. Exact Link Capture Card
+    item {
+      LinkCaptureClayCard(
+        urlInput = urlInput,
+        onUrlInputChange = onUrlInputChange,
+        onPasteClick = onPasteClick,
+        onDownloadClick = onDownloadClick,
+        onPlatformClick = onPlatformHintClick,
+        onSupportedClick = onOpenSettings,
+      )
+    }
+
+    // 3. Exact Download Mode Selector ("وضع التحميل")
+    item {
+      Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+      ) {
+        Text(
+          text = "وضع التحميل",
+          style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+          color = ClayInk,
+        )
+
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+          ModeClayPill(
+            labelAr = "تلقائي",
+            labelEn = "Auto",
+            selected = selectedMode == DownloadMode.AUTO,
+            onClick = { onModeSelected(DownloadMode.AUTO) },
+            icon = Icons.Rounded.AutoAwesome,
+            iconTint = CoralBase,
+            iconCircleBg = CoralSoftBg,
+            tag = "mode_chip_auto",
+            modifier = Modifier.weight(1f),
+          )
+          ModeClayPill(
+            labelAr = "فيديو",
+            labelEn = "Video",
+            selected = selectedMode == DownloadMode.VIDEO,
+            onClick = { onModeSelected(DownloadMode.VIDEO) },
+            icon = Icons.Rounded.PlayArrow,
+            iconTint = CoralBase,
+            iconCircleBg = CoralSoftBg,
+            tag = "mode_chip_video",
+            modifier = Modifier.weight(1f),
+          )
+          ModeClayPill(
+            labelAr = "صوت",
+            labelEn = "Audio",
+            selected = selectedMode == DownloadMode.AUDIO,
+            onClick = { onModeSelected(DownloadMode.AUDIO) },
+            icon = Icons.Rounded.MusicNote,
+            iconTint = TealBase,
+            iconCircleBg = TealSoftBg,
+            tag = "mode_chip_audio",
+            modifier = Modifier.weight(1f),
+          )
+        }
       }
     }
 
-  Card(
-    modifier = Modifier.fillMaxWidth(),
-    shape = RoundedCornerShape(24.dp),
-    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-    elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+    // 4. Exact Giant Coral 3D Download Button ("تنزيل الآن")
+    item {
+      Box(
+        modifier =
+          Modifier.fillMaxWidth()
+            .height(68.dp)
+            .clayColoredButton(
+              cornerRadius = 26.dp,
+              topColor = CoralTop,
+              bottomColor = CoralBase,
+              lipColor = CoralDeep,
+              shadowColor = CoralShadow.copy(alpha = 0.45f),
+              elevation = 9.dp,
+            )
+            .clip(RoundedCornerShape(26.dp))
+            .testTag("download_button")
+            .clickable(onClick = onDownloadClick)
+            .padding(horizontal = 16.dp),
+      ) {
+        Row(
+          modifier = Modifier.fillMaxSize(),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+          // Right (Start in RTL): Soft beveled circular download icon
+          Box(
+            modifier =
+              Modifier.size(44.dp)
+                .clip(CircleShape)
+                .background(Color.White.copy(alpha = 0.22f)),
+            contentAlignment = Alignment.Center,
+          ) {
+            Icon(
+              imageVector = Icons.Rounded.Download,
+              contentDescription = null,
+              tint = Color.White,
+              modifier = Modifier.size(24.dp),
+            )
+          }
+
+          // Center: Title + Subtitle
+          Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(
+              text = "تنزيل الآن",
+              style =
+                MaterialTheme.typography.titleLarge.copy(
+                  fontWeight = FontWeight.Bold,
+                  fontSize = 20.sp,
+                ),
+              color = Color.White,
+            )
+            Text(
+              text = "تحميل بجودة عالية",
+              style = MaterialTheme.typography.labelSmall,
+              color = Color.White.copy(alpha = 0.90f),
+            )
+          }
+
+          // Left (End in RTL): Double arrow pointing left
+          Icon(
+            imageVector = Icons.Rounded.KeyboardDoubleArrowLeft,
+            contentDescription = null,
+            tint = Color.White.copy(alpha = 0.92f),
+            modifier = Modifier.size(26.dp),
+          )
+        }
+      }
+    }
+
+    // 5. Exact Settings Switches Card
+    item {
+      Box(
+        modifier =
+          Modifier.fillMaxWidth()
+            .claySurface(cornerRadius = 26.dp, elevation = 7.dp)
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+      ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+          ClaySwitchSettingRow(
+            title = "بدء التحميل تلقائياً",
+            subtitle = "التقاط الروابط من الحافظة فوراً",
+            checked = autoStartEnabled,
+            onCheckedChange = onAutoStartChange,
+            icon = Icons.Rounded.Bolt,
+            isTealBadge = true,
+            switchTag = "auto_start_switch",
+          )
+          ClayDashedDivider(modifier = Modifier.padding(vertical = 2.dp))
+          ClaySwitchSettingRow(
+            title = "مسح الحافظة بعد الالتقاط",
+            subtitle = "منع تكرار تحميل نفس الرابط مرتين",
+            checked = clearClipboardEnabled,
+            onCheckedChange = onClearClipboardChange,
+            icon = Icons.Rounded.CleaningServices,
+            isTealBadge = false,
+            switchTag = "clear_clipboard_switch",
+          )
+        }
+      }
+    }
+
+    // 6. Exact Downloads Section Header ("عمليات التنزيل")
+    item {
+      Row(
+        modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+      ) {
+        Row(
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+          Text(
+            text = "عمليات التنزيل",
+            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+            color = ClayInk,
+          )
+          if (downloads.isNotEmpty()) {
+            Box(
+              modifier =
+                Modifier.clayColoredButton(
+                  cornerRadius = 12.dp,
+                  topColor = CoralTop.copy(alpha = 0.92f),
+                  bottomColor = CoralBase,
+                  lipColor = CoralDeep,
+                  shadowColor = CoralShadow.copy(alpha = 0.35f),
+                  elevation = 3.dp,
+                ).padding(horizontal = 10.dp, vertical = 2.dp),
+              contentAlignment = Alignment.Center,
+            ) {
+              Text(
+                text = (if (activeCount > 0) activeCount else downloads.size).toString(),
+                style =
+                  MaterialTheme.typography.labelMedium.copy(
+                    fontWeight = FontWeight.Bold,
+                    textDirection = TextDirection.Ltr,
+                  ),
+                color = Color.White,
+              )
+            }
+          }
+        }
+
+        Row(
+          modifier =
+            Modifier.clip(RoundedCornerShape(12.dp))
+              .clickable(onClick = onViewAllDownloads)
+              .padding(horizontal = 6.dp, vertical = 6.dp),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+          Text(
+            text = "عرض الكل",
+            style = MaterialTheme.typography.labelLarge,
+            color = TealBase,
+          )
+          Icon(
+            imageVector = Icons.Rounded.ChevronLeft,
+            contentDescription = null,
+            tint = TealBase,
+            modifier = Modifier.size(18.dp),
+          )
+        }
+      }
+    }
+
+    // 7. Real Downloads List or Clean Clay Empty State
+    if (downloads.isEmpty()) {
+      item {
+        ClayEmptyMessageCard(
+          title = "جاهز للالتقاط التلقائي",
+          subtitle = "انسخ أي رابط فيديو أو صوت أو صورة أو شاركه مع Grabber وسيظهر هنا مباشرة.",
+          icon = Icons.Rounded.Download,
+        )
+      }
+    } else {
+      items(downloads.take(5), key = { it.id }) { item ->
+        DownloadItemCard(
+          item = item,
+          onRetry = { onRetryItem(item.id) },
+          onDismiss = { onDismissItem(item.id) },
+        )
+      }
+    }
+  }
+}
+
+@Composable
+private fun ClayHeaderBar(
+  hasUpdateDot: Boolean,
+  onBellClick: () -> Unit,
+  onSettingsClick: () -> Unit,
+) {
+  Row(
+    modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
+    verticalAlignment = Alignment.CenterVertically,
+    horizontalArrangement = Arrangement.SpaceBetween,
   ) {
-    Column(
-      modifier = Modifier.fillMaxWidth().padding(16.dp),
-      verticalArrangement = Arrangement.spacedBy(12.dp),
+    // Right (Start in RTL): 3D Clay Grabber logo + Title & Subtitle
+    Row(
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
+      Image(
+        painter = painterResource(id = R.drawable.grabber_header_logo),
+        contentDescription = "شعار Grabber",
+        contentScale = ContentScale.Fit,
+        modifier = Modifier.size(56.dp),
+      )
+
+      Column {
+        Text(
+          text = "Grabber",
+          style =
+            MaterialTheme.typography.headlineMedium.copy(
+              fontWeight = FontWeight.Bold,
+              fontSize = 27.sp,
+              lineHeight = 30.sp,
+              textDirection = TextDirection.Ltr,
+            ),
+          color = ClayInk,
+        )
+        Text(
+          text = "حمّل أي شيء بسهولة",
+          style = MaterialTheme.typography.bodyMedium,
+          color = ClayInkMuted,
+        )
+      }
+    }
+
+    // Left (End in RTL): Raised Settings & Bell buttons
+    Row(
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+      ClayCircleButton(
+        onClick = onSettingsClick,
+        contentDescription = "الإعدادات",
+        size = 42.dp,
+        modifier = Modifier.testTag("header_settings_button"),
+      ) {
+        Icon(
+          imageVector = Icons.Rounded.Settings,
+          contentDescription = null,
+          tint = Color(0xFF4F5666),
+          modifier = Modifier.size(21.dp),
+        )
+      }
+
+      ClayCircleButton(
+        onClick = onBellClick,
+        contentDescription = "حالة المحرك والإشعارات",
+        size = 42.dp,
+        badgeDotColor = if (hasUpdateDot) CoralBase else TealBase,
+        modifier = Modifier.testTag("header_bell_button"),
+      ) {
+        Icon(
+          imageVector = Icons.Rounded.Notifications,
+          contentDescription = null,
+          tint = Color(0xFF4F5666),
+          modifier = Modifier.size(21.dp),
+        )
+      }
+    }
+  }
+}
+
+@Composable
+private fun LinkCaptureClayCard(
+  urlInput: String,
+  onUrlInputChange: (String) -> Unit,
+  onPasteClick: () -> Unit,
+  onDownloadClick: () -> Unit,
+  onPlatformClick: (String) -> Unit,
+  onSupportedClick: () -> Unit,
+) {
+  Box(
+    modifier =
+      Modifier.fillMaxWidth()
+        .claySurface(cornerRadius = 26.dp, elevation = 8.dp)
+        .padding(14.dp),
+  ) {
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+      // Top mini bar: Mint "رابط التحميل" chip + supported platforms link
       Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
       ) {
-        Text(
-          text = stringResource(R.string.url_input_label),
-          style = MaterialTheme.typography.titleMedium,
-          color = MaterialTheme.colorScheme.onSurface,
-        )
-        AnimatedVisibility(visible = detectedPlatform != null, enter = fadeIn(), exit = fadeOut()) {
-          detectedPlatform?.let { platform ->
-            Surface(
-              shape = RoundedCornerShape(999.dp),
-              color = MaterialTheme.colorScheme.primaryContainer,
-            ) {
-              Text(
-                text = platform.displayName,
-                style =
-                  MaterialTheme.typography.labelSmall.copy(textDirection = TextDirection.Ltr),
-                color = MaterialTheme.colorScheme.onPrimaryContainer,
-                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-              )
-            }
-          }
-        }
-      }
-
-      OutlinedTextField(
-        value = urlInput,
-        onValueChange = onUrlInputChange,
-        modifier = Modifier.fillMaxWidth().testTag("url_input_field"),
-        placeholder = {
-          Text(
-            text = stringResource(R.string.url_input_placeholder),
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
-          )
-        },
-        textStyle = MaterialTheme.typography.bodyLarge.copy(textDirection = TextDirection.Ltr),
-        singleLine = true,
-        shape = RoundedCornerShape(16.dp),
-        leadingIcon = {
-          Icon(
-            imageVector = Icons.Outlined.Link,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.primary,
-          )
-        },
-        trailingIcon = {
-          if (urlInput.isNotBlank()) {
-            IconButton(
-              onClick = { onUrlInputChange("") },
-              modifier = Modifier.testTag("clear_url_button"),
-            ) {
-              Icon(
-                imageVector = Icons.Outlined.Clear,
-                contentDescription = stringResource(R.string.cd_clear_url),
-              )
-            }
-          } else {
-            IconButton(
-              onClick = onPasteClick,
-              modifier = Modifier.testTag("paste_button"),
-            ) {
-              Icon(
-                imageVector = Icons.Outlined.ContentPaste,
-                contentDescription = stringResource(R.string.cd_paste_url),
-                tint = MaterialTheme.colorScheme.primary,
-              )
-            }
-          }
-        },
-        keyboardOptions =
-          KeyboardOptions(
-            keyboardType = KeyboardType.Uri,
-            imeAction = ImeAction.Go,
-          ),
-        keyboardActions = KeyboardActions(onGo = { onDownloadClick() }),
-        colors =
-          OutlinedTextFieldDefaults.colors(
-            focusedBorderColor = MaterialTheme.colorScheme.primary,
-            unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant,
-            focusedContainerColor = MaterialTheme.colorScheme.surface,
-            unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
-          ),
-      )
-
-      // Mode chips row
-      Row(
-        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-      ) {
-        DownloadMode.entries.forEach { mode ->
-          val selected = mode == selectedMode
-          val icon =
-            when (mode) {
-              DownloadMode.AUTO -> Icons.Outlined.AutoAwesome
-              DownloadMode.VIDEO -> Icons.Outlined.Videocam
-              DownloadMode.AUDIO -> Icons.Outlined.AudioFile
-            }
-          val tag =
-            when (mode) {
-              DownloadMode.AUTO -> "mode_chip_auto"
-              DownloadMode.VIDEO -> "mode_chip_video"
-              DownloadMode.AUDIO -> "mode_chip_audio"
-            }
-
-          FilterChip(
-            selected = selected,
-            onClick = { onModeSelected(mode) },
-            modifier = Modifier.testTag(tag),
-            label = { Text(text = mode.labelAr, style = MaterialTheme.typography.labelLarge) },
-            leadingIcon = {
-              Icon(
-                imageVector = icon,
-                contentDescription = null,
-                modifier = Modifier.size(18.dp),
-              )
-            },
-            shape = RoundedCornerShape(14.dp),
-            colors =
-              FilterChipDefaults.filterChipColors(
-                selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                selectedLeadingIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
-              ),
-          )
-        }
-      }
-
-      Button(
-        onClick = onDownloadClick,
-        modifier = Modifier.fillMaxWidth().height(52.dp).testTag("download_button"),
-        shape = RoundedCornerShape(16.dp),
-        colors =
-          ButtonDefaults.buttonColors(
-            containerColor = MaterialTheme.colorScheme.primary,
-            contentColor = MaterialTheme.colorScheme.onPrimary,
-          ),
-      ) {
-        Icon(
-          imageVector = Icons.Filled.Download,
-          contentDescription = null,
-          modifier = Modifier.size(20.dp),
-        )
-        Spacer(modifier = Modifier.width(8.dp))
-        Text(
-          text = stringResource(R.string.action_download),
-          style = MaterialTheme.typography.titleMedium,
-        )
-      }
-    }
-  }
-}
-
-@Composable
-private fun SettingsAndCookiesCard(
-  autoStartEnabled: Boolean,
-  onAutoStartChange: (Boolean) -> Unit,
-  clearClipboardEnabled: Boolean,
-  onClearClipboardChange: (Boolean) -> Unit,
-  hasCookies: Boolean,
-  cookiesSizeLabel: String,
-  onImportCookiesClick: () -> Unit,
-  onDeleteCookiesClick: () -> Unit,
-) {
-  Card(
-    modifier = Modifier.fillMaxWidth(),
-    shape = RoundedCornerShape(22.dp),
-    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-  ) {
-    Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp)) {
-      Text(
-        text = stringResource(R.string.settings_title),
-        style = MaterialTheme.typography.titleSmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-      )
-
-      Spacer(modifier = Modifier.height(8.dp))
-
-      SwitchRow(
-        title = stringResource(R.string.switch_auto_start),
-        subtitle = stringResource(R.string.switch_auto_start_desc),
-        checked = autoStartEnabled,
-        onCheckedChange = onAutoStartChange,
-        switchTag = "auto_start_switch",
-      )
-
-      HorizontalDivider(
-        modifier = Modifier.padding(vertical = 8.dp),
-        color = MaterialTheme.colorScheme.outlineVariant,
-      )
-
-      SwitchRow(
-        title = stringResource(R.string.switch_clear_clipboard),
-        subtitle = stringResource(R.string.switch_clear_clipboard_desc),
-        checked = clearClipboardEnabled,
-        onCheckedChange = onClearClipboardChange,
-        switchTag = "clear_clipboard_switch",
-      )
-
-      HorizontalDivider(
-        modifier = Modifier.padding(vertical = 10.dp),
-        color = MaterialTheme.colorScheme.outlineVariant,
-      )
-
-      Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-      ) {
-        Surface(
-          shape = RoundedCornerShape(12.dp),
-          color =
-            if (hasCookies) {
-              StatusSuccess.copy(alpha = 0.14f)
-            } else {
-              MaterialTheme.colorScheme.surfaceContainerHigh
-            },
+        Box(
+          modifier =
+            Modifier.clip(RoundedCornerShape(999.dp))
+              .background(TealSoftBg)
+              .padding(horizontal = 10.dp, vertical = 5.dp),
         ) {
-          Icon(
-            imageVector = Icons.Outlined.Cookie,
-            contentDescription = null,
-            modifier = Modifier.padding(10.dp).size(20.dp),
-            tint = if (hasCookies) StatusSuccess else MaterialTheme.colorScheme.onSurfaceVariant,
-          )
-        }
-
-        Column(modifier = Modifier.weight(1f)) {
-          Text(
-            text = stringResource(R.string.cookies_title),
-            style = MaterialTheme.typography.titleSmall,
-            color = MaterialTheme.colorScheme.onSurface,
-          )
-          Text(
-            text =
-              if (hasCookies) {
-                stringResource(R.string.cookies_active, cookiesSizeLabel)
-              } else {
-                stringResource(R.string.cookies_missing)
-              },
-            style = MaterialTheme.typography.bodySmall,
-            color = if (hasCookies) StatusSuccess else MaterialTheme.colorScheme.onSurfaceVariant,
-          )
-        }
-
-        OutlinedButton(
-          onClick = onImportCookiesClick,
-          modifier = Modifier.testTag("import_cookies_button"),
-          shape = RoundedCornerShape(12.dp),
-          contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
-        ) {
-          Icon(
-            imageVector = Icons.Outlined.UploadFile,
-            contentDescription = null,
-            modifier = Modifier.size(16.dp),
-          )
-          Spacer(modifier = Modifier.width(6.dp))
-          Text(
-            text = stringResource(R.string.action_import_cookies),
-            style = MaterialTheme.typography.labelMedium,
-          )
-        }
-
-        if (hasCookies) {
-          IconButton(
-            onClick = onDeleteCookiesClick,
-            modifier = Modifier.testTag("delete_cookies_button"),
+          Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
           ) {
             Icon(
-              imageVector = Icons.Outlined.DeleteOutline,
-              contentDescription = stringResource(R.string.cd_delete_cookies),
-              tint = MaterialTheme.colorScheme.error,
+              imageVector = Icons.Rounded.AutoAwesome,
+              contentDescription = null,
+              tint = TealSoftText,
+              modifier = Modifier.size(14.dp),
+            )
+            Text(
+              text = "رابط التحميل",
+              style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+              color = TealSoftText,
             )
           }
         }
+
+        Row(
+          modifier =
+            Modifier.clip(RoundedCornerShape(10.dp))
+              .clickable(onClick = onSupportedClick)
+              .padding(horizontal = 4.dp, vertical = 2.dp),
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          Text(
+            text = "يدعم YouTube و TikTok و Instagram والمزيد",
+            style = MaterialTheme.typography.labelSmall,
+            color = ClayInkMuted,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+          )
+          Icon(
+            imageVector = Icons.Rounded.ChevronLeft,
+            contentDescription = null,
+            tint = ClayInkMuted,
+            modifier = Modifier.size(14.dp),
+          )
+        }
+      }
+
+      // Inner recessed URL well
+      Row(
+        modifier =
+          Modifier.fillMaxWidth()
+            .height(58.dp)
+            .clayInsetWell(cornerRadius = 22.dp)
+            .padding(horizontal = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+      ) {
+        // Right (Start in RTL): 3D Teal circular link icon
+        Box(
+          modifier =
+            Modifier.size(42.dp)
+              .clayColoredButton(
+                cornerRadius = 21.dp,
+                topColor = TealTop,
+                bottomColor = TealBase,
+                lipColor = TealDeep,
+                shadowColor = TealShadow.copy(alpha = 0.42f),
+                elevation = 4.dp,
+              ),
+          contentAlignment = Alignment.Center,
+        ) {
+          Icon(
+            imageVector = Icons.Rounded.Link,
+            contentDescription = null,
+            tint = Color.White,
+            modifier = Modifier.size(22.dp),
+          )
+        }
+
+        // Editable URL input field
+        Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+          if (urlInput.isEmpty()) {
+            Text(
+              text = "الصق الرابط هنا...",
+              style = MaterialTheme.typography.bodyLarge,
+              color = ClayInkSubtle,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
+            )
+          }
+          BasicTextField(
+            value = urlInput,
+            onValueChange = onUrlInputChange,
+            singleLine = true,
+            textStyle =
+              MaterialTheme.typography.bodyLarge.copy(
+                color = ClayInk,
+                textDirection = TextDirection.Ltr,
+              ),
+            cursorBrush = SolidColor(CoralBase),
+            keyboardOptions =
+              KeyboardOptions(
+                keyboardType = KeyboardType.Uri,
+                imeAction = ImeAction.Go,
+              ),
+            keyboardActions = KeyboardActions(onGo = { onDownloadClick() }),
+            modifier = Modifier.fillMaxWidth().testTag("url_input_field"),
+          )
+        }
+
+        // Left (End in RTL): Raised 3D cream Paste pill (or Clear when non-empty)
+        if (urlInput.isNotBlank()) {
+          ClayCircleButton(
+            onClick = { onUrlInputChange("") },
+            contentDescription = "مسح الرابط",
+            size = 38.dp,
+            modifier = Modifier.testTag("clear_url_button"),
+          ) {
+            Icon(
+              imageVector = Icons.Rounded.Clear,
+              contentDescription = null,
+              tint = ClayInkMuted,
+              modifier = Modifier.size(18.dp),
+            )
+          }
+        } else {
+          Box(
+            modifier =
+              Modifier.height(40.dp)
+                .claySurface(
+                  cornerRadius = 14.dp,
+                  elevation = 4.dp,
+                  topColor = Color.White,
+                  bottomColor = Color(0xFFF3ECE2),
+                )
+                .clip(RoundedCornerShape(14.dp))
+                .testTag("paste_button")
+                .clickable(onClick = onPasteClick)
+                .padding(horizontal = 12.dp),
+            contentAlignment = Alignment.Center,
+          ) {
+            Row(
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(5.dp),
+            ) {
+              Icon(
+                imageVector = Icons.Rounded.ContentPaste,
+                contentDescription = null,
+                tint = CoralBase,
+                modifier = Modifier.size(16.dp),
+              )
+              Text(
+                text = "لصق",
+                style = MaterialTheme.typography.labelLarge,
+                color = CoralDeep,
+              )
+            }
+          }
+        }
+      }
+
+      // Bottom row: Raised 3D circular platform badges + "+10 منصات أخرى"
+      Row(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+      ) {
+        Row(
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+          PlatformClayBadge("youtube", onClick = { onPlatformClick("YouTube") })
+          PlatformClayBadge("tiktok", onClick = { onPlatformClick("TikTok") })
+          PlatformClayBadge("instagram", onClick = { onPlatformClick("Instagram") })
+          PlatformClayBadge("x", onClick = { onPlatformClick("X / Twitter") })
+        }
+
+        Text(
+          text = "+10 منصات أخرى",
+          style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+          color = ClayInkMuted,
+        )
       }
     }
   }
 }
 
 @Composable
-private fun SwitchRow(
-  title: String,
-  subtitle: String,
-  checked: Boolean,
-  onCheckedChange: (Boolean) -> Unit,
-  switchTag: String,
+private fun ModeClayPill(
+  labelAr: String,
+  labelEn: String,
+  selected: Boolean,
+  onClick: () -> Unit,
+  icon: ImageVector,
+  iconTint: Color,
+  iconCircleBg: Color,
+  tag: String,
+  modifier: Modifier = Modifier,
 ) {
-  Row(
-    modifier = Modifier.fillMaxWidth(),
-    verticalAlignment = Alignment.CenterVertically,
-    horizontalArrangement = Arrangement.spacedBy(12.dp),
-  ) {
-    Column(modifier = Modifier.weight(1f)) {
-      Text(
-        text = title,
-        style = MaterialTheme.typography.titleSmall,
-        color = MaterialTheme.colorScheme.onSurface,
-      )
-      Text(
-        text = subtitle,
-        style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-      )
-    }
-    Switch(
-      checked = checked,
-      onCheckedChange = onCheckedChange,
-      modifier = Modifier.testTag(switchTag),
-    )
-  }
-}
-
-@Composable
-private fun DownloadsHeader(
-  totalCount: Int,
-  activeCount: Int,
-  hasFinishedItems: Boolean,
-  onClearFinished: () -> Unit,
-) {
-  Row(
-    modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
-    verticalAlignment = Alignment.CenterVertically,
-    horizontalArrangement = Arrangement.SpaceBetween,
+  Box(
+    modifier =
+      modifier
+        .height(60.dp)
+        .then(
+          if (selected) {
+            Modifier.clayColoredButton(
+              cornerRadius = 22.dp,
+              topColor = CoralTop,
+              bottomColor = CoralBase,
+              lipColor = CoralDeep,
+              shadowColor = CoralShadow.copy(alpha = 0.45f),
+              elevation = 7.dp,
+            )
+          } else {
+            Modifier.claySurface(cornerRadius = 22.dp, elevation = 5.dp)
+          },
+        )
+        .clip(RoundedCornerShape(22.dp))
+        .testTag(tag)
+        .clickable(onClick = onClick)
+        .padding(horizontal = 8.dp),
+    contentAlignment = Alignment.Center,
   ) {
     Row(
       verticalAlignment = Alignment.CenterVertically,
-      horizontalArrangement = Arrangement.spacedBy(8.dp),
+      horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-      Text(
-        text = stringResource(R.string.downloads_section_title),
-        style = MaterialTheme.typography.titleMedium,
-        color = MaterialTheme.colorScheme.onSurface,
-      )
-      if (totalCount > 0) {
-        Surface(
-          shape = RoundedCornerShape(999.dp),
-          color =
-            if (activeCount > 0) {
-              MaterialTheme.colorScheme.primaryContainer
-            } else {
-              MaterialTheme.colorScheme.surfaceContainerHigh
-            },
+      if (selected) {
+        Icon(
+          imageVector = icon,
+          contentDescription = null,
+          tint = Color.White,
+          modifier = Modifier.size(22.dp),
+        )
+      } else {
+        Box(
+          modifier =
+            Modifier.size(34.dp)
+              .clip(CircleShape)
+              .background(iconCircleBg),
+          contentAlignment = Alignment.Center,
         ) {
-          Text(
-            text = totalCount.toString(),
-            style =
-              MaterialTheme.typography.labelSmall.copy(
-                textDirection = TextDirection.Ltr,
-                fontFeatureSettings = "tnum",
-              ),
-            color =
-              if (activeCount > 0) {
-                MaterialTheme.colorScheme.onPrimaryContainer
-              } else {
-                MaterialTheme.colorScheme.onSurfaceVariant
-              },
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+          Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = iconTint,
+            modifier = Modifier.size(18.dp),
           )
         }
       }
-    }
 
-    if (hasFinishedItems) {
-      TextButton(
-        onClick = onClearFinished,
-        modifier = Modifier.testTag("clear_finished_button"),
-      ) {
-        Icon(
-          imageVector = Icons.Outlined.DeleteSweep,
-          contentDescription = stringResource(R.string.cd_clear_finished),
-          modifier = Modifier.size(18.dp),
-        )
-        Spacer(modifier = Modifier.width(4.dp))
+      Column(horizontalAlignment = Alignment.Start) {
         Text(
-          text = stringResource(R.string.action_clear_finished),
-          style = MaterialTheme.typography.labelMedium,
+          text = labelAr,
+          style =
+            MaterialTheme.typography.titleSmall.copy(
+              fontWeight = FontWeight.Bold,
+              lineHeight = 16.sp,
+            ),
+          color = if (selected) Color.White else ClayInk,
+          maxLines = 1,
+        )
+        Text(
+          text = labelEn,
+          style =
+            MaterialTheme.typography.labelSmall.copy(
+              lineHeight = 12.sp,
+              textDirection = TextDirection.Ltr,
+            ),
+          color = if (selected) Color.White.copy(alpha = 0.88f) else ClayInkMuted,
+          maxLines = 1,
         )
       }
     }
   }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun EmptyDownloadsCard() {
-  val platforms =
-    remember {
-      listOf(
-        "YouTube",
-        "YT Music",
-        "Facebook",
-        "Instagram",
-        "Pinterest",
-        "X / Twitter",
-        "TikTok",
-        "Reddit",
-        "Vimeo",
-      )
-    }
-
-  Card(
-    modifier = Modifier.fillMaxWidth(),
-    shape = RoundedCornerShape(22.dp),
-    colors =
-      CardDefaults.cardColors(
-        containerColor = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.85f),
-      ),
-    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+private fun FloatingClayBottomNav(
+  activeTab: GrabberTab,
+  onTabSelected: (GrabberTab) -> Unit,
+  modifier: Modifier = Modifier,
+) {
+  Box(
+    modifier =
+      modifier
+        .fillMaxWidth()
+        .height(68.dp)
+        .claySurface(
+          cornerRadius = 30.dp,
+          elevation = 10.dp,
+          topColor = Color(0xFFFDF9F4),
+          bottomColor = Color(0xFFF2EAE0),
+        )
+        .padding(horizontal = 8.dp, vertical = 6.dp),
   ) {
-    Column(
-      modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 28.dp),
-      horizontalAlignment = Alignment.CenterHorizontally,
-      verticalArrangement = Arrangement.spacedBy(10.dp),
+    Row(
+      modifier = Modifier.fillMaxSize(),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.SpaceBetween,
     ) {
-      Surface(
-        shape = CircleShape,
-        color = MaterialTheme.colorScheme.primaryContainer,
-        modifier = Modifier.size(64.dp),
-      ) {
-        Box(contentAlignment = Alignment.Center) {
-          Icon(
-            imageVector = Icons.Filled.Download,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.onPrimaryContainer,
-            modifier = Modifier.size(30.dp),
-          )
-        }
-      }
-
-      Text(
-        text = stringResource(R.string.empty_downloads_title),
-        style = MaterialTheme.typography.titleMedium,
-        color = MaterialTheme.colorScheme.onSurface,
-        textAlign = TextAlign.Center,
-      )
-
-      Text(
-        text = stringResource(R.string.empty_downloads_subtitle),
-        style = MaterialTheme.typography.bodyMedium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        textAlign = TextAlign.Center,
-      )
-
-      Spacer(modifier = Modifier.height(4.dp))
-
-      Text(
-        text = stringResource(R.string.supported_platforms_label),
-        style = MaterialTheme.typography.labelSmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-      )
-
-      FlowRow(
-        horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
-        modifier = Modifier.fillMaxWidth(),
-      ) {
-        platforms.forEach { name ->
-          Surface(
-            shape = RoundedCornerShape(999.dp),
-            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+      GrabberTab.entries.forEach { tab ->
+        val selected = tab == activeTab
+        Box(
+          modifier =
+            Modifier.weight(1f)
+              .height(54.dp)
+              .then(
+                if (selected) {
+                  Modifier.clayColoredButton(
+                    cornerRadius = 22.dp,
+                    topColor = CoralTop,
+                    bottomColor = CoralBase,
+                    lipColor = CoralDeep,
+                    shadowColor = CoralShadow.copy(alpha = 0.42f),
+                    elevation = 5.dp,
+                  )
+                } else {
+                  Modifier
+                },
+              )
+              .clip(RoundedCornerShape(22.dp))
+              .testTag(tab.tag)
+              .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = { onTabSelected(tab) },
+              ),
+          contentAlignment = Alignment.Center,
+        ) {
+          Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
           ) {
+            Icon(
+              imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
+              contentDescription = tab.labelAr,
+              tint = if (selected) Color.White else ClayInkMuted,
+              modifier = Modifier.size(22.dp),
+            )
             Text(
-              text = name,
-              style = MaterialTheme.typography.labelSmall.copy(textDirection = TextDirection.Ltr),
-              color = MaterialTheme.colorScheme.onSurface,
-              modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+              text = tab.labelAr,
+              style =
+                MaterialTheme.typography.labelSmall.copy(
+                  fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                  fontSize = 11.sp,
+                ),
+              color = if (selected) Color.White else ClayInkMuted,
+              maxLines = 1,
+              textAlign = TextAlign.Center,
             )
           }
         }

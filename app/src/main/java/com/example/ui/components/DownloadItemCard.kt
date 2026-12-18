@@ -1,9 +1,8 @@
 package com.example.ui.components
 
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
-import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -11,43 +10,47 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.AudioFile
-import androidx.compose.material.icons.outlined.AutoAwesome
-import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.ErrorOutline
-import androidx.compose.material.icons.outlined.FolderOpen
-import androidx.compose.material.icons.outlined.HourglassTop
-import androidx.compose.material.icons.outlined.Refresh
-import androidx.compose.material.icons.outlined.TaskAlt
-import androidx.compose.material.icons.outlined.Videocam
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.ChevronLeft
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.HourglassTop
+import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.example.R
+import androidx.compose.ui.unit.sp
 import com.example.data.DownloadItem
 import com.example.data.DownloadMode
 import com.example.data.DownloadStatus
+import com.example.data.SupportedPlatform
+import com.example.ui.theme.ClayHighlightWhite
+import com.example.ui.theme.ClayInk
+import com.example.ui.theme.ClayInkMuted
+import com.example.ui.theme.CoralBase
+import com.example.ui.theme.CoralDeep
+import com.example.ui.theme.CoralTop
 import com.example.ui.theme.StatusError
-import com.example.ui.theme.StatusSuccess
-import com.example.ui.theme.StatusWarning
+import com.example.ui.theme.TealBase
+import com.example.ui.theme.TealDeep
+import com.example.ui.theme.TealShadow
+import com.example.ui.theme.TealTop
 
 @Composable
 fun DownloadItemCard(
@@ -56,274 +59,326 @@ fun DownloadItemCard(
   onDismiss: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
-  val animatedProgress by
-    animateFloatAsState(
-      targetValue = (item.progress / 100f).coerceIn(0f, 1f),
-      animationSpec = spring(dampingRatio = 0.85f, stiffness = 300f),
-      label = "download_progress",
+  if (item.status == DownloadStatus.DONE) {
+    CompletedDownloadClayCard(
+      item = item,
+      onDismiss = onDismiss,
+      modifier = modifier,
     )
+    return
+  }
 
-  val statusColor =
-    when (item.status) {
-      DownloadStatus.QUEUED -> StatusWarning
-      DownloadStatus.RUNNING -> MaterialTheme.colorScheme.primary
-      DownloadStatus.DONE -> StatusSuccess
-      DownloadStatus.FAILED -> StatusError
+  val isAudio = item.mode == DownloadMode.AUDIO
+  val accentColor =
+    when {
+      item.status == DownloadStatus.FAILED -> StatusError
+      isAudio -> TealBase
+      else -> CoralBase
     }
 
-  val statusIcon =
-    when (item.status) {
-      DownloadStatus.QUEUED -> Icons.Outlined.HourglassTop
-      DownloadStatus.RUNNING -> Icons.Outlined.AutoAwesome
-      DownloadStatus.DONE -> Icons.Outlined.TaskAlt
-      DownloadStatus.FAILED -> Icons.Outlined.ErrorOutline
-    }
-
-  val modeIcon =
-    when (item.mode) {
-      DownloadMode.AUTO -> Icons.Outlined.AutoAwesome
-      DownloadMode.VIDEO -> Icons.Outlined.Videocam
-      DownloadMode.AUDIO -> Icons.Outlined.AudioFile
-    }
-
-  Card(
-    modifier = modifier.fillMaxWidth().testTag("download_card_${item.id}"),
-    shape = RoundedCornerShape(18.dp),
-    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-    border =
-      BorderStroke(
-        width = 1.dp,
-        color =
-          if (item.status == DownloadStatus.RUNNING) {
-            MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
-          } else {
-            MaterialTheme.colorScheme.outlineVariant
-          },
-      ),
-    elevation = CardDefaults.cardElevation(defaultElevation = if (item.status == DownloadStatus.RUNNING) 2.dp else 0.dp),
+  Box(
+    modifier =
+      modifier
+        .fillMaxWidth()
+        .testTag("download_card_${item.id}")
+        .claySurface(cornerRadius = 24.dp, elevation = 6.dp)
+        .padding(horizontal = 12.dp, vertical = 12.dp),
   ) {
-    Column(modifier = Modifier.fillMaxWidth().padding(14.dp)) {
-      Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    Row(
+      modifier = Modifier.fillMaxWidth(),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+      // Start (Right in RTL): Rounded artwork thumbnail with play / music badge
+      MediaThumbnailClay(
+        platform = item.platform,
+        isAudio = isAudio,
+        isFailed = item.status == DownloadStatus.FAILED,
+      )
+
+      // Middle: Title, metadata, clay progress bar, % + status message
+      Column(
+        modifier = Modifier.weight(1f),
+        verticalArrangement = Arrangement.spacedBy(3.dp),
       ) {
-        // Platform pill
-        Surface(
-          shape = RoundedCornerShape(999.dp),
-          color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        ) {
-          Text(
-            text = item.platform.displayName,
-            style = MaterialTheme.typography.labelSmall.copy(textDirection = TextDirection.Ltr),
-            color = MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-          )
-        }
+        Text(
+          text = item.title,
+          style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+          color = ClayInk,
+          maxLines = 1,
+          overflow = TextOverflow.Ellipsis,
+        )
 
-        // Mode indicator
-        Surface(
-          shape = RoundedCornerShape(999.dp),
-          color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f),
-        ) {
-          Row(
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-          ) {
-            Icon(
-              imageVector = modeIcon,
-              contentDescription = null,
-              modifier = Modifier.size(13.dp),
-              tint = MaterialTheme.colorScheme.onSecondaryContainer,
-            )
-            Text(
-              text = item.mode.labelAr,
-              style = MaterialTheme.typography.labelSmall,
-              color = MaterialTheme.colorScheme.onSecondaryContainer,
-            )
-          }
-        }
+        Text(
+          text = "${item.platform.displayName} • ${item.mode.labelAr} • ${item.status.labelAr}",
+          style = MaterialTheme.typography.bodySmall.copy(textDirection = TextDirection.Content),
+          color = ClayInkMuted,
+          maxLines = 1,
+          overflow = TextOverflow.Ellipsis,
+        )
 
-        Spacer(modifier = Modifier.weight(1f))
+        Spacer(modifier = Modifier.height(1.dp))
 
-        // Status badge
-        Surface(
-          shape = RoundedCornerShape(999.dp),
-          color = statusColor.copy(alpha = 0.14f),
-        ) {
-          Row(
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-          ) {
-            Icon(
-              imageVector = statusIcon,
-              contentDescription = null,
-              modifier = Modifier.size(13.dp),
-              tint = statusColor,
-            )
-            Text(
-              text = item.status.labelAr,
-              style = MaterialTheme.typography.labelSmall,
-              color = statusColor,
-            )
-          }
-        }
-      }
+        ClayProgressBar(
+          progressPercent = if (item.status == DownloadStatus.FAILED) 100 else item.progress,
+          isTeal = isAudio && item.status != DownloadStatus.FAILED,
+        )
 
-      Spacer(modifier = Modifier.height(10.dp))
-
-      Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.Top,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-      ) {
-        Column(modifier = Modifier.weight(1f)) {
-          Text(
-            text = item.title,
-            style = MaterialTheme.typography.titleSmall,
-            color = MaterialTheme.colorScheme.onSurface,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-          )
-          Spacer(modifier = Modifier.height(2.dp))
-          Text(
-            text = item.url,
-            style = MaterialTheme.typography.bodySmall.copy(textDirection = TextDirection.Ltr),
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-          )
-        }
-
-        if (item.status == DownloadStatus.FAILED) {
-          IconButton(
-            onClick = onRetry,
-            modifier = Modifier.testTag("retry_button_${item.id}"),
-          ) {
-            Icon(
-              imageVector = Icons.Outlined.Refresh,
-              contentDescription = stringResource(R.string.cd_retry_download),
-              tint = MaterialTheme.colorScheme.primary,
-            )
-          }
-        }
-
-        if (item.status == DownloadStatus.DONE || item.status == DownloadStatus.FAILED) {
-          IconButton(
-            onClick = onDismiss,
-            modifier = Modifier.testTag("dismiss_button_${item.id}"),
-          ) {
-            Icon(
-              imageVector = Icons.Outlined.Close,
-              contentDescription = stringResource(R.string.cd_dismiss_download),
-              tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-          }
-        }
-      }
-
-      Spacer(modifier = Modifier.height(10.dp))
-
-      when (item.status) {
-        DownloadStatus.QUEUED -> {
-          LinearProgressIndicator(
-            modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(999.dp)),
-            color = StatusWarning,
-            trackColor = StatusWarning.copy(alpha = 0.16f),
-          )
-        }
-        DownloadStatus.RUNNING -> {
-          if (item.progress > 0) {
-            LinearProgressIndicator(
-              progress = { animatedProgress },
-              modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(999.dp)),
-              color = MaterialTheme.colorScheme.primary,
-              trackColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.16f),
-              strokeCap = StrokeCap.Round,
-            )
-          } else {
-            LinearProgressIndicator(
-              modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(999.dp)),
-              color = MaterialTheme.colorScheme.primary,
-              trackColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.16f),
-              strokeCap = StrokeCap.Round,
-            )
-          }
-        }
-        DownloadStatus.DONE -> {
-          LinearProgressIndicator(
-            progress = { 1f },
-            modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(999.dp)),
-            color = StatusSuccess,
-            trackColor = StatusSuccess.copy(alpha = 0.16f),
-            strokeCap = StrokeCap.Round,
-          )
-        }
-        DownloadStatus.FAILED -> {
-          LinearProgressIndicator(
-            progress = { 1f },
-            modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(999.dp)),
-            color = StatusError,
-            trackColor = StatusError.copy(alpha = 0.16f),
-            strokeCap = StrokeCap.Round,
-          )
-        }
-      }
-
-      Spacer(modifier = Modifier.height(8.dp))
-
-      Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween,
-      ) {
         Row(
-          modifier = Modifier.weight(1f),
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.SpaceBetween,
           verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-          if (item.status == DownloadStatus.DONE && item.savedLocation != null) {
-            Icon(
-              imageVector = Icons.Outlined.FolderOpen,
-              contentDescription = null,
-              modifier = Modifier.size(15.dp),
-              tint = StatusSuccess,
-            )
-          }
-          Text(
-            text = item.message,
-            style = MaterialTheme.typography.bodySmall,
-            color =
-              when (item.status) {
-                DownloadStatus.FAILED -> StatusError
-                DownloadStatus.DONE -> StatusSuccess
-                else -> MaterialTheme.colorScheme.onSurfaceVariant
-              },
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-          )
-        }
-
-        if (item.status == DownloadStatus.RUNNING || item.status == DownloadStatus.DONE) {
           Text(
             text = "${item.progress}%",
             style =
               MaterialTheme.typography.labelMedium.copy(
+                fontWeight = FontWeight.Bold,
                 textDirection = TextDirection.Ltr,
                 fontFeatureSettings = "tnum",
               ),
-            color =
-              if (item.status == DownloadStatus.DONE) {
-                StatusSuccess
-              } else {
-                MaterialTheme.colorScheme.primary
-              },
+            color = accentColor,
+          )
+          Text(
+            text = item.message,
+            style = MaterialTheme.typography.labelSmall,
+            color = if (item.status == DownloadStatus.FAILED) StatusError else ClayInkMuted,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
             modifier = Modifier.padding(start = 8.dp),
           )
         }
       }
+
+      // End (Left in RTL): Raised circular action button
+      when (item.status) {
+        DownloadStatus.FAILED -> {
+          Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+          ) {
+            ClayCircleButton(
+              onClick = onRetry,
+              contentDescription = "إعادة المحاولة",
+              size = 40.dp,
+              modifier = Modifier.testTag("retry_button_${item.id}"),
+            ) {
+              Icon(
+                imageVector = Icons.Rounded.Refresh,
+                contentDescription = null,
+                tint = CoralBase,
+                modifier = Modifier.size(20.dp),
+              )
+            }
+          }
+        }
+        DownloadStatus.QUEUED -> {
+          ClayCircleButton(
+            onClick = {},
+            contentDescription = "في الانتظار",
+            size = 42.dp,
+          ) {
+            Icon(
+              imageVector = Icons.Rounded.HourglassTop,
+              contentDescription = null,
+              tint = CoralBase,
+              modifier = Modifier.size(20.dp),
+            )
+          }
+        }
+        else -> {
+          ClayCircleButton(
+            onClick = {},
+            contentDescription = "جاري التحميل",
+            size = 42.dp,
+          ) {
+            // Subtle pause-bar glyph aesthetic echoing reference card
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+              Box(
+                modifier =
+                  Modifier.size(width = 4.dp, height = 14.dp)
+                    .clip(RoundedCornerShape(2.dp))
+                    .background(if (isAudio) TealBase else CoralBase),
+              )
+              Box(
+                modifier =
+                  Modifier.size(width = 4.dp, height = 14.dp)
+                    .clip(RoundedCornerShape(2.dp))
+                    .background(if (isAudio) TealBase else CoralBase),
+              )
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+@Composable
+private fun CompletedDownloadClayCard(
+  item: DownloadItem,
+  onDismiss: () -> Unit,
+  modifier: Modifier = Modifier,
+) {
+  Box(
+    modifier =
+      modifier
+        .fillMaxWidth()
+        .testTag("download_card_${item.id}")
+        .claySurface(cornerRadius = 24.dp, elevation = 6.dp)
+        .padding(horizontal = 14.dp, vertical = 12.dp),
+  ) {
+    Row(
+      modifier = Modifier.fillMaxWidth(),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+      // Start (Right in RTL): Sculpted glowing 3D teal check circle
+      Box(
+        modifier =
+          Modifier.size(46.dp).clayColoredButton(
+            cornerRadius = 23.dp,
+            topColor = TealTop,
+            bottomColor = TealBase,
+            lipColor = TealDeep,
+            shadowColor = TealShadow.copy(alpha = 0.4f),
+            elevation = 5.dp,
+          ),
+        contentAlignment = Alignment.Center,
+      ) {
+        Icon(
+          imageVector = Icons.Rounded.Check,
+          contentDescription = null,
+          tint = ClayHighlightWhite,
+          modifier = Modifier.size(24.dp),
+        )
+      }
+
+      Column(modifier = Modifier.weight(1f)) {
+        Text(
+          text = "اكتمل التنزيل",
+          style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+          color = ClayInk,
+        )
+        Text(
+          text = "${item.title} • ${item.savedLocation ?: item.platform.displayName}",
+          style = MaterialTheme.typography.bodySmall,
+          color = ClayInkMuted,
+          maxLines = 1,
+          overflow = TextOverflow.Ellipsis,
+        )
+      }
+
+      Text(
+        text = "مكتمل",
+        style = MaterialTheme.typography.labelSmall,
+        color = TealBase,
+      )
+
+      ClayCircleButton(
+        onClick = onDismiss,
+        contentDescription = "إزالة من القائمة",
+        size = 34.dp,
+        modifier = Modifier.testTag("dismiss_button_${item.id}"),
+      ) {
+        Icon(
+          imageVector = Icons.Rounded.Close,
+          contentDescription = null,
+          tint = ClayInkMuted,
+          modifier = Modifier.size(16.dp),
+        )
+      }
+    }
+  }
+}
+
+@Composable
+private fun MediaThumbnailClay(
+  platform: SupportedPlatform,
+  isAudio: Boolean,
+  isFailed: Boolean,
+) {
+  val gradientColors =
+    when {
+      isFailed -> listOf(Color(0xFFF6C2BA), Color(0xFFE07C6D))
+      isAudio -> listOf(Color(0xFFD9A66C), Color(0xFF8C5C34))
+      platform == SupportedPlatform.YOUTUBE -> listOf(Color(0xFF3E6C80), Color(0xFF70B09D))
+      platform == SupportedPlatform.INSTAGRAM -> listOf(Color(0xFFF59A62), Color(0xFFB3578E))
+      platform == SupportedPlatform.TIKTOK -> listOf(Color(0xFF283044), Color(0xFF47B3AD))
+      platform == SupportedPlatform.TWITTER -> listOf(Color(0xFF1D273A), Color(0xFF4A5D7A))
+      platform == SupportedPlatform.PINTEREST -> listOf(Color(0xFFE88D82), Color(0xFFC84942))
+      else -> listOf(CoralTop, CoralDeep)
+    }
+
+  Box(
+    modifier =
+      Modifier.size(width = 80.dp, height = 68.dp)
+        .clip(RoundedCornerShape(16.dp))
+        .background(Brush.linearGradient(gradientColors)),
+    contentAlignment = Alignment.Center,
+  ) {
+    if (isFailed) {
+      Icon(
+        imageVector = Icons.Rounded.WarningAmber,
+        contentDescription = null,
+        tint = Color.White,
+        modifier = Modifier.size(28.dp),
+      )
+    } else if (isAudio) {
+      Box(
+        modifier =
+          Modifier.align(Alignment.BottomEnd)
+            .padding(6.dp)
+            .size(28.dp)
+            .clayColoredButton(
+              cornerRadius = 10.dp,
+              topColor = TealTop,
+              bottomColor = TealBase,
+              lipColor = TealDeep,
+              shadowColor = TealShadow.copy(alpha = 0.45f),
+              elevation = 3.dp,
+            ),
+        contentAlignment = Alignment.Center,
+      ) {
+        Icon(
+          imageVector = Icons.Rounded.MusicNote,
+          contentDescription = null,
+          tint = Color.White,
+          modifier = Modifier.size(16.dp),
+        )
+      }
+    } else {
+      Box(
+        modifier =
+          Modifier.size(32.dp)
+            .clip(CircleShape)
+            .background(Color.White.copy(alpha = 0.28f)),
+        contentAlignment = Alignment.Center,
+      ) {
+        Icon(
+          imageVector = Icons.Rounded.PlayArrow,
+          contentDescription = null,
+          tint = Color.White,
+          modifier = Modifier.size(22.dp),
+        )
+      }
+    }
+
+    // Tiny platform label pill on bottom-start matching duration pill style
+    Box(
+      modifier =
+        Modifier.align(Alignment.BottomStart)
+          .padding(5.dp)
+          .clip(RoundedCornerShape(6.dp))
+          .background(Color.Black.copy(alpha = 0.42f))
+          .padding(horizontal = 5.dp, vertical = 1.dp),
+    ) {
+      Text(
+        text = if (isAudio) "HQ" else "4K",
+        color = Color.White,
+        fontSize = 9.sp,
+        fontWeight = FontWeight.Bold,
+      )
     }
   }
 }

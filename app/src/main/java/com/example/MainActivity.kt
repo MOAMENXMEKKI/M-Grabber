@@ -9,22 +9,30 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.toArgb
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import com.example.data.DownloadMode
 import com.example.data.DownloadState
 import com.example.data.GrabberPreferences
+import com.example.data.MediaFilesRepository
+import com.example.data.SavedMediaFile
 import com.example.engine.UrlSupport
 import com.example.service.DownloadService
 import com.example.ui.GrabberScreen
+import com.example.ui.GrabberTab
+import com.example.ui.theme.ClayBackground
 import com.example.ui.theme.GrabberTheme
 import kotlinx.coroutines.launch
 
@@ -32,12 +40,15 @@ class MainActivity : ComponentActivity() {
   private lateinit var prefs: GrabberPreferences
   private val snackbarHostState = SnackbarHostState()
 
+  private var activeTab by mutableStateOf(GrabberTab.HOME)
   private var urlInput by mutableStateOf("")
   private var selectedMode by mutableStateOf(DownloadMode.AUTO)
   private var autoStartEnabled by mutableStateOf(true)
   private var clearClipboardEnabled by mutableStateOf(true)
   private var hasCookies by mutableStateOf(false)
   private var cookiesSizeLabel by mutableStateOf("")
+  private var savedFiles by mutableStateOf<List<SavedMediaFile>>(emptyList())
+  private var isLoadingFiles by mutableStateOf(false)
 
   // Guards against re-queuing the exact same clipboard URL if "clear clipboard" is switched off
   private var lastAutoCapturedUrl: String? = null
@@ -72,13 +83,28 @@ class MainActivity : ComponentActivity() {
     requestNotificationPermissionIfNeeded()
     handleIncomingIntent(intent)
 
-    enableEdgeToEdge()
+    enableEdgeToEdge(
+      statusBarStyle = SystemBarStyle.light(ClayBackground.toArgb(), ClayBackground.toArgb()),
+      navigationBarStyle = SystemBarStyle.light(ClayBackground.toArgb(), ClayBackground.toArgb()),
+    )
     setContent {
       val downloads by DownloadState.items.collectAsStateWithLifecycle()
       val engineStatus by DownloadState.engineStatus.collectAsStateWithLifecycle()
 
+      LaunchedEffect(activeTab) {
+        if (activeTab == GrabberTab.FILES) {
+          refreshSavedFiles()
+        }
+      }
+
+      BackHandler(enabled = activeTab != GrabberTab.HOME) {
+        activeTab = GrabberTab.HOME
+      }
+
       GrabberTheme {
         GrabberScreen(
+          activeTab = activeTab,
+          onTabSelected = { activeTab = it },
           urlInput = urlInput,
           onUrlInputChange = { urlInput = it },
           selectedMode = selectedMode,
@@ -97,9 +123,14 @@ class MainActivity : ComponentActivity() {
           cookiesSizeLabel = cookiesSizeLabel,
           engineStatus = engineStatus,
           downloads = downloads,
+          savedFiles = savedFiles,
+          isLoadingFiles = isLoadingFiles,
           snackbarHostState = snackbarHostState,
           onPasteClick = { pasteFromClipboardManually() },
           onDownloadClick = { startManualDownload() },
+          onPlatformHintClick = { platformName ->
+            showMessage("يدعم التحميل من $platformName بأعلى جودة متاحة")
+          },
           onImportCookiesClick = {
             cookiesPickerLauncher.launch(arrayOf("text/plain", "application/octet-stream", "*/*"))
           },
@@ -108,6 +139,7 @@ class MainActivity : ComponentActivity() {
             refreshCookiesState()
             showMessage(getString(R.string.cookies_deleted_msg))
           },
+          onRefreshFiles = { refreshSavedFiles() },
           onRetryItem = { id ->
             val retried = DownloadState.markForRetry(id)
             if (retried != null) {
@@ -116,6 +148,7 @@ class MainActivity : ComponentActivity() {
           },
           onDismissItem = { id -> DownloadState.remove(id) },
           onClearFinished = { DownloadState.clearFinished() },
+          onShowStatusMessage = { showMessage(it) },
         )
       }
     }
@@ -139,7 +172,6 @@ class MainActivity : ComponentActivity() {
     val url = UrlSupport.extractUrl(clipText) ?: return
     if (!UrlSupport.isSupported(url)) return
 
-    // Avoid duplicating the same link when clearClipboardAfterCapture is disabled
     if (!clearClipboardEnabled && url == lastAutoCapturedUrl) return
     lastAutoCapturedUrl = url
 
@@ -172,7 +204,6 @@ class MainActivity : ComponentActivity() {
       val item = DownloadState.enqueue(url, selectedMode)
       DownloadService.enqueue(this, item.id)
       showMessage(getString(R.string.captured_from_share, platform.displayName))
-      // Consume the intent action so configuration changes don't re-trigger the same share
       intent.action = Intent.ACTION_MAIN
       intent.removeExtra(Intent.EXTRA_TEXT)
     }
@@ -217,6 +248,14 @@ class MainActivity : ComponentActivity() {
   private fun refreshCookiesState() {
     hasCookies = prefs.hasCookies()
     cookiesSizeLabel = prefs.cookiesSizeLabel()
+  }
+
+  private fun refreshSavedFiles() {
+    lifecycleScope.launch {
+      isLoadingFiles = true
+      savedFiles = MediaFilesRepository.loadGrabberFiles(this@MainActivity)
+      isLoadingFiles = false
+    }
   }
 
   private fun requestNotificationPermissionIfNeeded() {
