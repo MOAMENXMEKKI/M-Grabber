@@ -1,0 +1,84 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Grabber</string>
+    <string name="app_subtitle">محمّل الوسائط عالي الجودة</string>
+
+    <!-- Engine statuses -->
+    <string name="engine_initializing">جاري تهيئة المحرك…</string>
+    <string name="engine_updating">جاري تحديث yt-dlp…</string>
+    <string name="engine_ready">المحرك جاهز</string>
+    <string name="engine_updated">تم تحديث yt-dlp</string>
+    <string name="engine_fallback_only">وضع الاحتياط فقط</string>
+
+    <!-- Input section -->
+    <string name="url_input_label">رابط الفيديو أو الصورة</string>
+    <string name="url_input_placeholder">الصق رابط YouTube أو X أو Instagram…</string>
+    <string name="action_paste">لصق</string>
+    <string name="action_clear">مسح</string>
+    <string name="action_download">تحميل الآن</string>
+    <string name="error_unsupported_url">الرابط غير مدعوم. تأكد من أنه من إحدى المنصات المدعومة.</string>
+
+    <!-- Modes -->
+    <string name="mode_auto">تلقائي</string>
+    <string name="mode_video">فيديو</string>
+    <string name="mode_audio">صوت فقط</string>
+
+    <!-- Switches -->
+    <string name="settings_title">إعدادات الالتقاط وملفات تعريف الارتباط</string>
+    <string name="switch_auto_start">بدء التحميل تلقائياً</string>
+    <string name="switch_auto_start_desc">التحميل فوراً عند نسخ رابط مدعوم للحافظة</string>
+    <string name="switch_clear_clipboard">مسح الحافظة بعد الالتقاط</string>
+    <string name="switch_clear_clipboard_desc">منع تكرار تحميل نفس الرابط مرتين</string>
+
+    <!-- Cookies -->
+    <string name="cookies_title">ملف cookies.txt</string>
+    <string name="cookies_active">مُفعّل (%1$s)</string>
+    <string name="cookies_missing">غير مُضاف (اختياري للمحتوى الخاص)</string>
+    <string name="action_import_cookies">استيراد</string>
+    <string name="action_delete_cookies">حذف</string>
+    <string name="cookies_imported_msg">تم استيراد cookies.txt بنجاح</string>
+    <string name="cookies_import_error">تعذّر قراءة الملف المحدد</string>
+    <string name="cookies_deleted_msg">تم حذف cookies.txt</string>
+
+    <!-- Downloads list -->
+    <string name="downloads_section_title">قائمة التحميلات</string>
+    <string name="action_clear_finished">مسح المكتملة</string>
+    <string name="empty_downloads_title">جاهز للالتقاط الفوري</string>
+    <string name="empty_downloads_subtitle">انسخ أي رابط من تطبيقك المفضل أو شاركه إلى Grabber وسيبدأ التحميل تلقائياً بأعلى جودة متاحة.</string>
+    <string name="supported_platforms_label">المنصات المدعومة</string>
+
+    <!-- Item status -->
+    <string name="status_queued">في الانتظار</string>
+    <string name="status_running">جاري التحميل</string>
+    <string name="status_done">مكتمل</string>
+    <string name="status_failed">فشل</string>
+    <string name="action_retry">إعادة المحاولة</string>
+    <string name="action_dismiss">إزالة</string>
+
+    <!-- Notifications -->
+    <string name="notif_channel_ongoing">التحميلات الجارية</string>
+    <string name="notif_channel_ongoing_desc">إشعار دائم يعرض تقدم التحميلات النشطة</string>
+    <string name="notif_channel_done">اكتمال التحميل</string>
+    <string name="notif_channel_done_desc">إشعار عند حفظ كل ملف في المعرض أو الموسيقى</string>
+    <string name="notif_ongoing_title">جاري التحميل عبر Grabber</string>
+    <string name="notif_ongoing_count">%1$d تحميل نشط · %2$d في الانتظار</string>
+    <string name="notif_done_title">اكتمل التحميل</string>
+    <string name="notif_failed_title">فشل التحميل</string>
+    <string name="notif_saved_to">تم الحفظ في %1$s</string>
+
+    <!-- Toast / Snackbar messages -->
+    <string name="captured_from_clipboard">تم التقاط رابط %1$s من الحافظة</string>
+    <string name="captured_from_share">تم استلام رابط %1$s عبر المشاركة</string>
+    <string name="clipboard_empty">الحافظة فارغة</string>
+    <string name="notification_permission_denied">لن تظهر إشعارات التقدم بدون إذن الإشعارات</string>
+
+    <!-- Content descriptions -->
+    <string name="cd_app_logo">شعار تطبيق Grabber</string>
+    <string name="cd_clear_url">مسح الرابط</string>
+    <string name="cd_paste_url">لصق من الحافظة</string>
+    <string name="cd_delete_cookies">حذف ملف cookies.txt</string>
+    <string name="cd_retry_download">إعادة محاولة التحميل</string>
+    <string name="cd_dismiss_download">إزالة العنصر من القائمة</string>
+    <string name="cd_clear_finished">مسح التحميلات المكتملة</string>
+    <string name="cd_platform_icon">أيقونة المنصة</string>
+</resources>

@@ -1,0 +1,6 @@
+{
+  "name": "Grabber",
+  "description": "محمّل فيديو وصوت وصور عالي الجودة من YouTube وFacebook وInstagram وPinterest وX وTikTok وReddit وVimeo مع التقاط تلقائي من الحافظة.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
