@@ -6,6 +6,7 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -23,18 +24,25 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
+import com.example.data.AudioFormat
+import com.example.data.DownloadItem
 import com.example.data.DownloadMode
 import com.example.data.DownloadState
+import com.example.data.EngineStatus
 import com.example.data.GrabberPreferences
 import com.example.data.MediaFilesRepository
 import com.example.data.SavedMediaFile
+import com.example.data.VideoQuality
 import com.example.engine.UrlSupport
+import com.example.engine.YoutubeDlRunner
 import com.example.service.DownloadService
 import com.example.ui.GrabberScreen
 import com.example.ui.GrabberTab
 import com.example.ui.theme.ClayBackground
 import com.example.ui.theme.GrabberTheme
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class MainActivity : ComponentActivity() {
   private lateinit var prefs: GrabberPreferences
@@ -43,14 +51,19 @@ class MainActivity : ComponentActivity() {
   private var activeTab by mutableStateOf(GrabberTab.HOME)
   private var urlInput by mutableStateOf("")
   private var selectedMode by mutableStateOf(DownloadMode.AUTO)
+  private var videoQuality by mutableStateOf(VideoQuality.BEST_4K)
+  private var audioFormat by mutableStateOf(AudioFormat.BEST)
   private var autoStartEnabled by mutableStateOf(true)
   private var clearClipboardEnabled by mutableStateOf(true)
+  private var wifiOnlyEnabled by mutableStateOf(false)
+  private var downloadPlaylistEnabled by mutableStateOf(false)
+  private var embedSubtitlesEnabled by mutableStateOf(false)
   private var hasCookies by mutableStateOf(false)
   private var cookiesSizeLabel by mutableStateOf("")
+  private var isUpdatingEngine by mutableStateOf(false)
   private var savedFiles by mutableStateOf<List<SavedMediaFile>>(emptyList())
   private var isLoadingFiles by mutableStateOf(false)
 
-  // Guards against re-queuing the exact same clipboard URL if "clear clipboard" is switched off
   private var lastAutoCapturedUrl: String? = null
 
   private val notificationPermissionLauncher =
@@ -75,9 +88,9 @@ class MainActivity : ComponentActivity() {
 
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
+    DownloadState.initHistory(this)
     prefs = GrabberPreferences(this)
-    autoStartEnabled = prefs.autoStartDownload
-    clearClipboardEnabled = prefs.clearClipboardAfterCapture
+    loadPrefsIntoState()
     refreshCookiesState()
 
     requestNotificationPermissionIfNeeded()
@@ -109,6 +122,16 @@ class MainActivity : ComponentActivity() {
           onUrlInputChange = { urlInput = it },
           selectedMode = selectedMode,
           onModeSelected = { selectedMode = it },
+          videoQuality = videoQuality,
+          onVideoQualityChange = {
+            videoQuality = it
+            prefs.videoQuality = it
+          },
+          audioFormat = audioFormat,
+          onAudioFormatChange = {
+            audioFormat = it
+            prefs.audioFormat = it
+          },
           autoStartEnabled = autoStartEnabled,
           onAutoStartChange = { enabled ->
             autoStartEnabled = enabled
@@ -119,9 +142,25 @@ class MainActivity : ComponentActivity() {
             clearClipboardEnabled = enabled
             prefs.clearClipboardAfterCapture = enabled
           },
+          wifiOnlyEnabled = wifiOnlyEnabled,
+          onWifiOnlyChange = { enabled ->
+            wifiOnlyEnabled = enabled
+            prefs.wifiOnly = enabled
+          },
+          downloadPlaylistEnabled = downloadPlaylistEnabled,
+          onDownloadPlaylistChange = { enabled ->
+            downloadPlaylistEnabled = enabled
+            prefs.downloadPlaylist = enabled
+          },
+          embedSubtitlesEnabled = embedSubtitlesEnabled,
+          onEmbedSubtitlesChange = { enabled ->
+            embedSubtitlesEnabled = enabled
+            prefs.embedSubtitles = enabled
+          },
           hasCookies = hasCookies,
           cookiesSizeLabel = cookiesSizeLabel,
           engineStatus = engineStatus,
+          isUpdatingEngine = isUpdatingEngine,
           downloads = downloads,
           savedFiles = savedFiles,
           isLoadingFiles = isLoadingFiles,
@@ -131,6 +170,7 @@ class MainActivity : ComponentActivity() {
           onPlatformHintClick = { platformName ->
             showMessage("يدعم التحميل من $platformName بأعلى جودة متاحة")
           },
+          onUpdateEngineClick = { updateEngineManually() },
           onImportCookiesClick = {
             cookiesPickerLauncher.launch(arrayOf("text/plain", "application/octet-stream", "*/*"))
           },
@@ -140,6 +180,13 @@ class MainActivity : ComponentActivity() {
             showMessage(getString(R.string.cookies_deleted_msg))
           },
           onRefreshFiles = { refreshSavedFiles() },
+          onOpenFile = { file -> openMediaUri(file.uri, file.mimeType) },
+          onShareFile = { file -> shareMediaUri(file.uri, file.mimeType, file.name) },
+          onDeleteFile = { file -> deleteSavedFile(file) },
+          onCancelItem = { id ->
+            DownloadService.cancel(this@MainActivity, id)
+            showMessage("تم إيقاف وإلغاء التحميل")
+          },
           onRetryItem = { id ->
             val retried = DownloadState.markForRetry(id)
             if (retried != null) {
@@ -147,10 +194,30 @@ class MainActivity : ComponentActivity() {
             }
           },
           onDismissItem = { id -> DownloadState.remove(id) },
+          onOpenItem = { item ->
+            val uri = item.savedUri?.let { runCatching { Uri.parse(it) }.getOrNull() }
+            if (uri != null) {
+              openMediaUri(uri, item.savedMimeType ?: "*/*")
+            }
+          },
+          onShareItem = { item ->
+            val uri = item.savedUri?.let { runCatching { Uri.parse(it) }.getOrNull() }
+            if (uri != null) {
+              shareMediaUri(uri, item.savedMimeType ?: "*/*", item.title)
+            }
+          },
           onClearFinished = { DownloadState.clearFinished() },
           onShowStatusMessage = { showMessage(it) },
         )
       }
+    }
+  }
+
+  override fun onResume() {
+    super.onResume()
+    // Sync autoStart in case user toggled it from the Quick Settings tile
+    if (::prefs.isInitialized) {
+      autoStartEnabled = prefs.autoStartDownload
     }
   }
 
@@ -165,6 +232,30 @@ class MainActivity : ComponentActivity() {
     if (hasFocus) {
       inspectClipboardAndAutoCapture()
     }
+  }
+
+  private fun loadPrefsIntoState() {
+    autoStartEnabled = prefs.autoStartDownload
+    clearClipboardEnabled = prefs.clearClipboardAfterCapture
+    wifiOnlyEnabled = prefs.wifiOnly
+    downloadPlaylistEnabled = prefs.downloadPlaylist
+    embedSubtitlesEnabled = prefs.embedSubtitles
+    videoQuality = prefs.videoQuality
+    audioFormat = prefs.audioFormat
+  }
+
+  private fun enqueueWithPrefs(url: String): DownloadItem {
+    val item =
+      DownloadState.enqueue(
+        url = url,
+        mode = selectedMode,
+        quality = videoQuality,
+        audioFormat = audioFormat,
+        downloadPlaylist = downloadPlaylistEnabled,
+        embedSubtitles = embedSubtitlesEnabled,
+      )
+    DownloadService.enqueue(this, item.id)
+    return item
   }
 
   private fun inspectClipboardAndAutoCapture() {
@@ -184,8 +275,7 @@ class MainActivity : ComponentActivity() {
     }
 
     if (autoStartEnabled) {
-      val item = DownloadState.enqueue(url, selectedMode)
-      DownloadService.enqueue(this, item.id)
+      enqueueWithPrefs(url)
       urlInput = ""
     }
 
@@ -201,8 +291,7 @@ class MainActivity : ComponentActivity() {
     val platform = UrlSupport.detectPlatform(url)
 
     if (UrlSupport.isSupported(url) || UrlSupport.isValidHttpUrl(url)) {
-      val item = DownloadState.enqueue(url, selectedMode)
-      DownloadService.enqueue(this, item.id)
+      enqueueWithPrefs(url)
       showMessage(getString(R.string.captured_from_share, platform.displayName))
       intent.action = Intent.ACTION_MAIN
       intent.removeExtra(Intent.EXTRA_TEXT)
@@ -224,9 +313,63 @@ class MainActivity : ComponentActivity() {
       showMessage(getString(R.string.error_unsupported_url))
       return
     }
-    val item = DownloadState.enqueue(candidate, selectedMode)
-    DownloadService.enqueue(this, item.id)
+    enqueueWithPrefs(candidate)
     urlInput = ""
+  }
+
+  private fun updateEngineManually() {
+    lifecycleScope.launch {
+      isUpdatingEngine = true
+      DownloadState.setEngineStatus(EngineStatus.Updating)
+      val ok =
+        withContext(Dispatchers.IO) {
+          YoutubeDlRunner.initEngine(this@MainActivity)
+          YoutubeDlRunner.updateEngine(this@MainActivity)
+        }
+      DownloadState.setEngineStatus(if (ok) EngineStatus.Updated else EngineStatus.Ready)
+      isUpdatingEngine = false
+      showMessage(if (ok) "تم تحديث yt-dlp إلى أحدث إصدار بنجاح" else "تعذّر التحديث الآن — تأكد من الاتصال بالإنترنت")
+    }
+  }
+
+  private fun openMediaUri(uri: Uri, mimeType: String) {
+    runCatching {
+      val intent =
+        Intent(Intent.ACTION_VIEW).apply {
+          setDataAndType(uri, mimeType)
+          addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+      startActivity(intent)
+    }.onFailure {
+      showMessage("لا يوجد تطبيق مناسب لفتح هذا الملف")
+    }
+  }
+
+  private fun shareMediaUri(uri: Uri, mimeType: String, title: String) {
+    runCatching {
+      val intent =
+        Intent(Intent.ACTION_SEND).apply {
+          type = mimeType
+          putExtra(Intent.EXTRA_STREAM, uri)
+          putExtra(Intent.EXTRA_SUBJECT, title)
+          addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+      startActivity(Intent.createChooser(intent, "مشاركة الملف"))
+    }.onFailure {
+      showMessage("تعذّرت مشاركة الملف")
+    }
+  }
+
+  private fun deleteSavedFile(file: SavedMediaFile) {
+    lifecycleScope.launch {
+      val deleted = MediaFilesRepository.deleteMediaFile(this@MainActivity, file.uri)
+      if (deleted) {
+        showMessage("تم حذف الملف بنجاح")
+        refreshSavedFiles()
+      } else {
+        showMessage("تعذّر حذف الملف")
+      }
+    }
   }
 
   private fun readClipboardText(): String? {

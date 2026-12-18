@@ -14,6 +14,8 @@ class GrabberApplication : Application() {
 
   override fun onCreate() {
     super.onCreate()
+    DownloadState.initHistory(this)
+
     appScope.launch {
       DownloadState.setEngineStatus(EngineStatus.Initializing)
       val initResult = YoutubeDlRunner.initEngine(this@GrabberApplication)

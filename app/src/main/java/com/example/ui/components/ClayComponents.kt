@@ -1,6 +1,9 @@
 package com.example.ui.components
 
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Paint as AndroidPaint
+import android.util.LruCache
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
@@ -19,17 +22,17 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
@@ -48,11 +51,13 @@ import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.example.ui.theme.BlobBlush
 import com.example.ui.theme.BlobMint
@@ -78,6 +83,46 @@ import com.example.ui.theme.CoralTop
 import com.example.ui.theme.TealBase
 import com.example.ui.theme.TealShadow
 import com.example.ui.theme.TealTop
+import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import okhttp3.OkHttpClient
+import okhttp3.Request
+
+private object ThumbnailCache {
+  private val memoryCache = LruCache<String, Bitmap>(24)
+  private val httpClient =
+    OkHttpClient.Builder()
+      .connectTimeout(10, TimeUnit.SECONDS)
+      .readTimeout(15, TimeUnit.SECONDS)
+      .followRedirects(true)
+      .build()
+
+  suspend fun load(url: String): Bitmap? {
+    memoryCache.get(url)?.let { return it }
+    return withContext(Dispatchers.IO) {
+      runCatching {
+        val req = Request.Builder().url(url).header("User-Agent", "GrabberAndroid/1.0").build()
+        httpClient.newCall(req).execute().use { resp ->
+          if (!resp.isSuccessful) return@withContext null
+          val bytes = resp.body?.bytes() ?: return@withContext null
+          val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return@withContext null
+          memoryCache.put(url, bmp)
+          bmp
+        }
+      }.getOrNull()
+    }
+  }
+}
+
+@Composable
+fun rememberThumbnailBitmap(url: String?): Bitmap? {
+  var bitmap by remember(url) { mutableStateOf<Bitmap?>(null) }
+  LaunchedEffect(url) {
+    bitmap = if (!url.isNullOrBlank()) ThumbnailCache.load(url) else null
+  }
+  return bitmap
+}
 
 /**
  * Raised claymorphic / soft 3D embossed cream surface matching Grabber's target aesthetic.
@@ -97,48 +142,28 @@ fun Modifier.claySurface(
     val dyPx = (elevation.toPx() * 0.72f)
 
     drawIntoCanvas { canvas ->
-      // Bottom-right warm shadow
       val darkPaint =
         AndroidPaint().apply {
           isAntiAlias = true
           color = topColor.toArgb()
           setShadowLayer(blurPx, dxPx, dyPx, shadowColor.toArgb())
         }
-      canvas.nativeCanvas.drawRoundRect(
-        0f,
-        0f,
-        size.width,
-        size.height,
-        radiusPx,
-        radiusPx,
-        darkPaint,
-      )
+      canvas.nativeCanvas.drawRoundRect(0f, 0f, size.width, size.height, radiusPx, radiusPx, darkPaint)
 
-      // Top-left bright white highlight
       val lightPaint =
         AndroidPaint().apply {
           isAntiAlias = true
           color = bottomColor.toArgb()
           setShadowLayer(blurPx * 0.85f, -dxPx * 0.8f, -dyPx * 0.75f, highlightColor.toArgb())
         }
-      canvas.nativeCanvas.drawRoundRect(
-        0f,
-        0f,
-        size.width,
-        size.height,
-        radiusPx,
-        radiusPx,
-        lightPaint,
-      )
+      canvas.nativeCanvas.drawRoundRect(0f, 0f, size.width, size.height, radiusPx, radiusPx, lightPaint)
     }
 
-    // Soft sculpted body gradient
     drawRoundRect(
       brush = Brush.verticalGradient(listOf(topColor, bottomColor)),
       cornerRadius = CornerRadius(radiusPx, radiusPx),
     )
 
-    // Top-left inner specular bevel
     drawRoundRect(
       brush =
         Brush.linearGradient(
@@ -178,7 +203,6 @@ fun Modifier.clayInsetWell(
         addRoundRect(RoundRect(Rect(0f, 0f, size.width, size.height), CornerRadius(r, r)))
       }
     clipPath(clip) {
-      // Soft top inner shadow
       drawRoundRect(
         color = ClayShadowWarm.copy(alpha = 0.50f),
         topLeft = Offset(-2.dp.toPx(), -1.5.dp.toPx()),
@@ -186,7 +210,6 @@ fun Modifier.clayInsetWell(
         cornerRadius = CornerRadius(r, r),
         style = Stroke(width = 3.dp.toPx()),
       )
-      // Subtle bottom-right inner light rim
       drawRoundRect(
         color = ClayHighlightWhite.copy(alpha = 0.85f),
         topLeft = Offset(1.dp.toPx(), 1.5.dp.toPx()),
@@ -220,24 +243,11 @@ fun Modifier.clayColoredButton(
           color = bottomColor.toArgb()
           setShadowLayer(blurPx, 0f, dyPx, shadowColor.toArgb())
         }
-      canvas.nativeCanvas.drawRoundRect(
-        0f,
-        0f,
-        size.width,
-        size.height,
-        r,
-        r,
-        shadowPaint,
-      )
+      canvas.nativeCanvas.drawRoundRect(0f, 0f, size.width, size.height, r, r, shadowPaint)
     }
 
-    // Bottom 3D lip
-    drawRoundRect(
-      color = lipColor,
-      cornerRadius = CornerRadius(r, r),
-    )
+    drawRoundRect(color = lipColor, cornerRadius = CornerRadius(r, r))
 
-    // Raised face slightly shifted up to reveal bottom bevel lip
     val lipHeight = 3.dp.toPx().coerceAtMost(size.height * 0.14f)
     drawRoundRect(
       brush = Brush.verticalGradient(listOf(topColor, bottomColor)),
@@ -246,7 +256,6 @@ fun Modifier.clayColoredButton(
       cornerRadius = CornerRadius(r, r),
     )
 
-    // Top specular clay gloss highlight
     val glossPath =
       Path().apply {
         addRoundRect(
@@ -264,7 +273,6 @@ fun Modifier.clayColoredButton(
         ),
     )
 
-    // Delicate inner white top rim
     drawRoundRect(
       brush =
         Brush.verticalGradient(
@@ -290,7 +298,6 @@ fun ClayPastelBackground(
       modifier.fillMaxSize().background(ClayBackground).drawBehind {
         val w = size.width
         val h = size.height
-        // Top-right soft coral halo behind Grabber logo
         drawCircle(
           brush =
             Brush.radialGradient(
@@ -301,7 +308,6 @@ fun ClayPastelBackground(
           center = Offset(w * 0.92f, h * 0.06f),
           radius = w * 0.42f,
         )
-        // Top-left soft mint wash
         drawCircle(
           brush =
             Brush.radialGradient(
@@ -312,7 +318,6 @@ fun ClayPastelBackground(
           center = Offset(w * 0.08f, h * 0.14f),
           radius = w * 0.44f,
         )
-        // Mid-right soft blush blob
         drawCircle(
           brush =
             Brush.radialGradient(
@@ -323,7 +328,6 @@ fun ClayPastelBackground(
           center = Offset(w * 0.98f, h * 0.43f),
           radius = w * 0.36f,
         )
-        // Lower-left soft mint blob
         drawCircle(
           brush =
             Brush.radialGradient(
@@ -334,7 +338,6 @@ fun ClayPastelBackground(
           center = Offset(w * 0.05f, h * 0.68f),
           radius = w * 0.40f,
         )
-        // Bottom-right soft peach halo
         drawCircle(
           brush =
             Brush.radialGradient(
@@ -378,11 +381,7 @@ fun ClayCircleButton(
     contentAlignment = Alignment.Center,
   ) {
     Box(
-      modifier =
-        Modifier.size(size).claySurface(
-          cornerRadius = size / 2,
-          elevation = 5.dp,
-        ),
+      modifier = Modifier.size(size).claySurface(cornerRadius = size / 2, elevation = 5.dp),
       contentAlignment = Alignment.Center,
       content = content,
     )
@@ -403,7 +402,7 @@ fun ClayCircleButton(
 }
 
 /**
- * Chunky 3D claymorphic toggle switch matching the reference screenshot.
+ * Chunky 3D claymorphic toggle switch matching the reference screenshot (LTR internal track so ON knob is on the right).
  */
 @Composable
 fun ClaySwitch(
@@ -469,7 +468,6 @@ fun ClaySwitch(
                 brush = Brush.verticalGradient(listOf(trackTop, trackBottom)),
                 cornerRadius = CornerRadius(r, r),
               )
-              // Soft inner border
               drawRoundRect(
                 color = if (checked) Color.White.copy(alpha = 0.35f) else Color.White.copy(alpha = 0.65f),
                 cornerRadius = CornerRadius(r, r),
@@ -496,9 +494,7 @@ fun ClaySwitch(
                 drawContent()
               }
               .clip(CircleShape)
-              .background(
-                Brush.verticalGradient(listOf(Color.White, Color(0xFFF3ECE2))),
-              ),
+              .background(Brush.verticalGradient(listOf(Color.White, Color(0xFFF3ECE2)))),
         )
       }
     }
@@ -530,7 +526,6 @@ fun ClayProgressBar(
       val barTop = (size.height - barH) / 2f
       val r = barH / 2f
 
-      // Recessed cream track
       drawRoundRect(
         color = ClaySurfaceInset,
         topLeft = Offset(0f, barTop),
@@ -547,8 +542,6 @@ fun ClayProgressBar(
 
       val clampedW = (size.width * animatedFraction).coerceAtLeast(if (progressPercent > 0) barH else 0f)
       if (clampedW > 0f) {
-        // Fill starts from right edge in RTL, or left edge logically? Let's draw left-to-right or right-to-left cleanly!
-        // In the mockup screenshot, the bar fills left-to-right with the knob on the right tip (because percentages/numbers flow LTR).
         drawRoundRect(
           brush = Brush.horizontalGradient(listOf(fillBottom, fillTop)),
           topLeft = Offset(0f, barTop),

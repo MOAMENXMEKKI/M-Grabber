@@ -3,6 +3,7 @@ package com.example.engine
 import android.net.Uri
 import android.text.Html
 import java.io.File
+import java.util.Locale
 import java.util.concurrent.TimeUnit
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -11,6 +12,15 @@ import org.json.JSONObject
 data class FallbackResult(
   val title: String,
   val files: List<File>,
+  val thumbnailUrl: String? = null,
+)
+
+data class TransferProgress(
+  val percent: Int,
+  val message: String,
+  val sizeText: String? = null,
+  val speedText: String? = null,
+  val etaText: String? = null,
 )
 
 /**
@@ -31,7 +41,7 @@ class FallbackScraper {
   fun download(
     url: String,
     targetDir: File,
-    onProgress: (percent: Int, message: String) -> Unit,
+    onProgress: (TransferProgress) -> Unit,
   ): FallbackResult {
     targetDir.mkdirs()
 
@@ -49,9 +59,9 @@ class FallbackScraper {
   private fun tryFxTwitter(
     ref: TwitterStatusRef,
     targetDir: File,
-    onProgress: (percent: Int, message: String) -> Unit,
+    onProgress: (TransferProgress) -> Unit,
   ): FallbackResult? {
-    onProgress(10, "جاري استخراج الوسائط من X عبر fxtwitter…")
+    onProgress(TransferProgress(10, "جاري استخراج الوسائط من X عبر fxtwitter…"))
     val apiUrl = "https://api.fxtwitter.com/${ref.user}/status/${ref.statusId}"
     val req = Request.Builder().url(apiUrl).header("User-Agent", "GrabberAndroid/1.0").build()
     val bodyText =
@@ -64,8 +74,9 @@ class FallbackScraper {
 
     if (bodyText.isBlank()) return null
 
-    val mediaItems = mutableListOf<Pair<String, String>>() // url to extension hint
+    val mediaItems = mutableListOf<Pair<String, String>>()
     var title = "X_${ref.statusId}"
+    var thumbUrl: String? = null
 
     runCatching {
       val root = JSONObject(bodyText)
@@ -88,18 +99,24 @@ class FallbackScraper {
           val entry = allArray.optJSONObject(i) ?: continue
           val type = entry.optString("type")
           val mediaUrl = entry.optString("url")
+          val thumb = entry.optString("thumbnail_url").takeIf { it.isNotBlank() }
+          if (thumbUrl == null && thumb != null) thumbUrl = thumb
           if (mediaUrl.isBlank()) continue
           if (type == "video" || type == "gif") {
             mediaItems.add(mediaUrl to "mp4")
           } else {
-            mediaItems.add(UrlSupport.upgradeTwitterImageUrl(mediaUrl) to guessExt(mediaUrl, "jpg"))
+            val orig = UrlSupport.upgradeTwitterImageUrl(mediaUrl)
+            if (thumbUrl == null) thumbUrl = orig
+            mediaItems.add(orig to guessExt(mediaUrl, "jpg"))
           }
         }
       } else {
         val videos = media.optJSONArray("videos")
         if (videos != null) {
           for (i in 0 until videos.length()) {
-            val v = videos.optJSONObject(i)?.optString("url").orEmpty()
+            val obj = videos.optJSONObject(i) ?: continue
+            val v = obj.optString("url")
+            if (thumbUrl == null) thumbUrl = obj.optString("thumbnail_url").takeIf { it.isNotBlank() }
             if (v.isNotBlank()) mediaItems.add(v to "mp4")
           }
         }
@@ -108,7 +125,9 @@ class FallbackScraper {
           for (i in 0 until photos.length()) {
             val p = photos.optJSONObject(i)?.optString("url").orEmpty()
             if (p.isNotBlank()) {
-              mediaItems.add(UrlSupport.upgradeTwitterImageUrl(p) to guessExt(p, "jpg"))
+              val orig = UrlSupport.upgradeTwitterImageUrl(p)
+              if (thumbUrl == null) thumbUrl = orig
+              mediaItems.add(orig to guessExt(p, "jpg"))
             }
           }
         }
@@ -117,15 +136,15 @@ class FallbackScraper {
 
     if (mediaItems.isEmpty()) return null
     val downloaded = downloadMediaList(mediaItems, sanitizeFileName(title), targetDir, onProgress)
-    return FallbackResult(title = title, files = downloaded)
+    return FallbackResult(title = title, files = downloaded, thumbnailUrl = thumbUrl)
   }
 
   private fun tryOpenGraphScrape(
     url: String,
     targetDir: File,
-    onProgress: (percent: Int, message: String) -> Unit,
+    onProgress: (TransferProgress) -> Unit,
   ): FallbackResult {
-    onProgress(12, "جاري تحليل الصفحة عبر الوضع الاحتياطي…")
+    onProgress(TransferProgress(12, "جاري تحليل الصفحة عبر الوضع الاحتياطي…"))
     val req =
       Request.Builder()
         .url(url)
@@ -186,14 +205,18 @@ class FallbackScraper {
     if (files.isEmpty()) {
       error("فشل تنزيل الوسائط المكتشفة")
     }
-    return FallbackResult(title = ogTitle.take(80), files = files)
+    return FallbackResult(
+      title = ogTitle.take(80),
+      files = files,
+      thumbnailUrl = ogImages.firstOrNull { it.startsWith("http") },
+    )
   }
 
   private fun downloadMediaList(
     items: List<Pair<String, String>>,
     baseName: String,
     targetDir: File,
-    onProgress: (percent: Int, message: String) -> Unit,
+    onProgress: (TransferProgress) -> Unit,
   ): List<File> {
     val saved = mutableListOf<File>()
     val total = items.size
@@ -212,6 +235,8 @@ class FallbackScraper {
           val body = resp.body ?: error("Empty body")
           val contentLength = body.contentLength()
           var bytesReadTotal = 0L
+          val startMs = System.currentTimeMillis()
+          var lastEmitMs = 0L
 
           destFile.outputStream().use { output ->
             body.byteStream().use { input ->
@@ -221,10 +246,24 @@ class FallbackScraper {
                 if (read == -1) break
                 output.write(buffer, 0, read)
                 bytesReadTotal += read
-                if (contentLength > 0) {
+
+                val now = System.currentTimeMillis()
+                if (now - lastEmitMs >= 250L && contentLength > 0) {
+                  lastEmitMs = now
+                  val elapsedSec = ((now - startMs) / 1000.0).coerceAtLeast(0.2)
+                  val bps = bytesReadTotal / elapsedSec
+                  val etaSec = ((contentLength - bytesReadTotal) / bps.coerceAtLeast(1.0)).toLong()
                   val itemFraction = bytesReadTotal.toFloat() / contentLength.toFloat()
                   val overall = ((index + itemFraction) / total.toFloat() * 100f).toInt().coerceIn(0, 99)
-                  onProgress(overall, "جاري تحميل الملف ${index + 1} من $total…")
+                  onProgress(
+                    TransferProgress(
+                      percent = overall,
+                      message = "جاري تحميل الملف ${index + 1} من $total…",
+                      sizeText = formatBytes(contentLength),
+                      speedText = "${formatBytes(bps.toLong())}/s",
+                      etaText = formatEta(etaSec),
+                    ),
+                  )
                 }
               }
             }
@@ -241,6 +280,23 @@ class FallbackScraper {
       }
     }
     return saved
+  }
+
+  private fun formatBytes(bytes: Long): String {
+    if (bytes <= 0L) return ""
+    val mb = bytes / (1024.0 * 1024.0)
+    return if (mb >= 1.0) {
+      String.format(Locale.US, "%.1f MB", mb)
+    } else {
+      String.format(Locale.US, "%.0f KB", bytes / 1024.0)
+    }
+  }
+
+  private fun formatEta(seconds: Long): String {
+    val s = seconds.coerceAtLeast(0)
+    val mins = s / 60
+    val rem = s % 60
+    return String.format(Locale.US, "%02d:%02d", mins, rem)
   }
 
   private fun findMetaContent(html: String, keys: List<String>): String? {

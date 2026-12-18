@@ -1,6 +1,5 @@
 package com.example.ui.components
 
-import android.content.Intent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -11,31 +10,33 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.CleaningServices
+import androidx.compose.material.icons.rounded.ClosedCaption
 import androidx.compose.material.icons.rounded.Cookie
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.PlaylistPlay
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.UploadFile
 import androidx.compose.material.icons.rounded.Videocam
 import androidx.compose.material.icons.rounded.Wifi
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -48,6 +49,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -55,11 +57,13 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.data.AudioFormat
 import com.example.data.DownloadItem
 import com.example.data.DownloadStatus
 import com.example.data.EngineStatus
 import com.example.data.SavedMediaFile
 import com.example.data.SavedMediaKind
+import com.example.data.VideoQuality
 import com.example.ui.theme.ClayHighlightWhite
 import com.example.ui.theme.ClayInk
 import com.example.ui.theme.ClayInkMuted
@@ -79,14 +83,17 @@ private enum class QueueFilter(val labelAr: String) {
   ALL("الكل"),
   ACTIVE("جاري"),
   DONE("مكتمل"),
-  FAILED("فشل"),
+  FAILED("فشل / ملغى"),
 }
 
 @Composable
 fun DownloadsTabContent(
   downloads: List<DownloadItem>,
+  onCancelItem: (String) -> Unit,
   onRetryItem: (String) -> Unit,
   onDismissItem: (String) -> Unit,
+  onOpenItem: (DownloadItem) -> Unit,
+  onShareItem: (DownloadItem) -> Unit,
   onClearFinished: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
@@ -100,11 +107,18 @@ fun DownloadsTabContent(
             it.status == DownloadStatus.RUNNING || it.status == DownloadStatus.QUEUED
           }
         QueueFilter.DONE -> downloads.filter { it.status == DownloadStatus.DONE }
-        QueueFilter.FAILED -> downloads.filter { it.status == DownloadStatus.FAILED }
+        QueueFilter.FAILED ->
+          downloads.filter {
+            it.status == DownloadStatus.FAILED || it.status == DownloadStatus.CANCELLED
+          }
       }
     }
   val hasFinished =
-    downloads.any { it.status == DownloadStatus.DONE || it.status == DownloadStatus.FAILED }
+    downloads.any {
+      it.status == DownloadStatus.DONE ||
+        it.status == DownloadStatus.FAILED ||
+        it.status == DownloadStatus.CANCELLED
+    }
 
   LazyColumn(
     modifier = modifier.fillMaxSize(),
@@ -201,8 +215,11 @@ fun DownloadsTabContent(
       items(filtered, key = { it.id }) { item ->
         DownloadItemCard(
           item = item,
+          onCancel = { onCancelItem(item.id) },
           onRetry = { onRetryItem(item.id) },
           onDismiss = { onDismissItem(item.id) },
+          onOpen = { onOpenItem(item) },
+          onShare = { onShareItem(item) },
         )
       }
     }
@@ -214,6 +231,9 @@ fun FilesTabContent(
   files: List<SavedMediaFile>,
   isLoading: Boolean,
   onRefresh: () -> Unit,
+  onOpenFile: (SavedMediaFile) -> Unit,
+  onShareFile: (SavedMediaFile) -> Unit,
+  onDeleteFile: (SavedMediaFile) -> Unit,
   modifier: Modifier = Modifier,
 ) {
   val context = LocalContext.current
@@ -270,7 +290,8 @@ fun FilesTabContent(
           when (file.kind) {
             SavedMediaKind.VIDEO -> Quad(CoralTop, CoralBase, CoralDeep, Icons.Rounded.Videocam)
             SavedMediaKind.AUDIO -> Quad(TealTop, TealBase, TealDeep, Icons.Rounded.MusicNote)
-            SavedMediaKind.IMAGE -> Quad(Color(0xFF9C88FF), Color(0xFF6C5CE7), Color(0xFF5344C7), Icons.Rounded.Image)
+            SavedMediaKind.IMAGE ->
+              Quad(Color(0xFF9C88FF), Color(0xFF6C5CE7), Color(0xFF5344C7), Icons.Rounded.Image)
           }
 
         Box(
@@ -278,27 +299,18 @@ fun FilesTabContent(
             Modifier.fillMaxWidth()
               .claySurface(cornerRadius = 22.dp, elevation = 5.dp)
               .clip(RoundedCornerShape(22.dp))
-              .clickable {
-                runCatching {
-                  val intent =
-                    Intent(Intent.ACTION_VIEW).apply {
-                      setDataAndType(file.uri, file.mimeType)
-                      addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                    }
-                  context.startActivity(intent)
-                }
-              }
-              .padding(14.dp),
+              .clickable { onOpenFile(file) }
+              .padding(horizontal = 12.dp, vertical = 12.dp),
         ) {
           Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
           ) {
             Box(
               modifier =
-                Modifier.size(46.dp).clayColoredButton(
-                  cornerRadius = 15.dp,
+                Modifier.size(44.dp).clayColoredButton(
+                  cornerRadius = 14.dp,
                   topColor = badgeTop,
                   bottomColor = badgeBottom,
                   lipColor = badgeLip,
@@ -311,7 +323,7 @@ fun FilesTabContent(
                 imageVector = icon,
                 contentDescription = null,
                 tint = Color.White,
-                modifier = Modifier.size(22.dp),
+                modifier = Modifier.size(21.dp),
               )
             }
             Column(modifier = Modifier.weight(1f)) {
@@ -330,6 +342,30 @@ fun FilesTabContent(
                 overflow = TextOverflow.Ellipsis,
               )
             }
+            ClayCircleButton(
+              onClick = { onShareFile(file) },
+              contentDescription = "مشاركة الملف",
+              size = 34.dp,
+            ) {
+              Icon(
+                imageVector = Icons.Rounded.Share,
+                contentDescription = null,
+                tint = TealBase,
+                modifier = Modifier.size(16.dp),
+              )
+            }
+            ClayCircleButton(
+              onClick = { onDeleteFile(file) },
+              contentDescription = "حذف الملف",
+              size = 34.dp,
+            ) {
+              Icon(
+                imageVector = Icons.Rounded.DeleteOutline,
+                contentDescription = null,
+                tint = StatusError,
+                modifier = Modifier.size(16.dp),
+              )
+            }
           }
         }
       }
@@ -346,9 +382,21 @@ fun SettingsTabContent(
   onAutoStartChange: (Boolean) -> Unit,
   clearClipboardEnabled: Boolean,
   onClearClipboardChange: (Boolean) -> Unit,
+  wifiOnlyEnabled: Boolean,
+  onWifiOnlyChange: (Boolean) -> Unit,
+  downloadPlaylistEnabled: Boolean,
+  onDownloadPlaylistChange: (Boolean) -> Unit,
+  embedSubtitlesEnabled: Boolean,
+  onEmbedSubtitlesChange: (Boolean) -> Unit,
+  videoQuality: VideoQuality,
+  onVideoQualityChange: (VideoQuality) -> Unit,
+  audioFormat: AudioFormat,
+  onAudioFormatChange: (AudioFormat) -> Unit,
   hasCookies: Boolean,
   cookiesSizeLabel: String,
   engineStatus: EngineStatus,
+  isUpdatingEngine: Boolean,
+  onUpdateEngineClick: () -> Unit,
   onImportCookiesClick: () -> Unit,
   onDeleteCookiesClick: () -> Unit,
   modifier: Modifier = Modifier,
@@ -390,52 +438,196 @@ fun SettingsTabContent(
       )
     }
 
-    // Engine status card
+    // Engine card with real manual update button
     item {
       Box(
         modifier = Modifier.fillMaxWidth().claySurface(cornerRadius = 24.dp, elevation = 6.dp).padding(16.dp),
       ) {
-        Row(
-          modifier = Modifier.fillMaxWidth(),
-          verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+          ) {
+            Box(
+              modifier =
+                Modifier.size(46.dp).clayColoredButton(
+                  cornerRadius = 15.dp,
+                  topColor = TealTop,
+                  bottomColor = TealBase,
+                  lipColor = TealDeep,
+                  shadowColor = TealShadow.copy(alpha = 0.4f),
+                  elevation = 4.dp,
+                ),
+              contentAlignment = Alignment.Center,
+            ) {
+              Icon(
+                imageVector = Icons.Rounded.AutoAwesome,
+                contentDescription = null,
+                tint = Color.White,
+                modifier = Modifier.size(22.dp),
+              )
+            }
+            Column(modifier = Modifier.weight(1f)) {
+              Text(
+                text = "محرك التحميل (yt-dlp + FFmpeg)",
+                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                color = ClayInk,
+              )
+              Text(
+                text = statusLabel,
+                style = MaterialTheme.typography.bodySmall,
+                color = ClayInkMuted,
+              )
+            }
+          }
+
           Box(
             modifier =
-              Modifier.size(46.dp).clayColoredButton(
-                cornerRadius = 15.dp,
-                topColor = TealTop,
-                bottomColor = TealBase,
-                lipColor = TealDeep,
-                shadowColor = TealShadow.copy(alpha = 0.4f),
-                elevation = 4.dp,
-              ),
+              Modifier.fillMaxWidth()
+                .height(46.dp)
+                .clayColoredButton(
+                  cornerRadius = 15.dp,
+                  topColor = TealTop,
+                  bottomColor = TealBase,
+                  lipColor = TealDeep,
+                  shadowColor = TealShadow.copy(alpha = 0.35f),
+                  elevation = 4.dp,
+                )
+                .clip(RoundedCornerShape(15.dp))
+                .testTag("update_engine_button")
+                .clickable(enabled = !isUpdatingEngine, onClick = onUpdateEngineClick),
             contentAlignment = Alignment.Center,
           ) {
-            Icon(
-              imageVector = Icons.Rounded.AutoAwesome,
-              contentDescription = null,
-              tint = Color.White,
-              modifier = Modifier.size(22.dp),
-            )
-          }
-          Column(modifier = Modifier.weight(1f)) {
-            Text(
-              text = "محرك التحميل (yt-dlp + FFmpeg)",
-              style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-              color = ClayInk,
-            )
-            Text(
-              text = statusLabel,
-              style = MaterialTheme.typography.bodySmall,
-              color = ClayInkMuted,
-            )
+            if (isUpdatingEngine) {
+              CircularProgressIndicator(
+                modifier = Modifier.size(20.dp),
+                strokeWidth = 2.dp,
+                color = Color.White,
+              )
+            } else {
+              Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+              ) {
+                Icon(
+                  imageVector = Icons.Rounded.Refresh,
+                  contentDescription = null,
+                  tint = Color.White,
+                  modifier = Modifier.size(18.dp),
+                )
+                Text(
+                  text = "تحديث yt-dlp الآن",
+                  style = MaterialTheme.typography.labelLarge,
+                  color = Color.White,
+                )
+              }
+            }
           }
         }
       }
     }
 
-    // Auto-capture switches card
+    // Quality & Audio Format Picker card
+    item {
+      Box(
+        modifier = Modifier.fillMaxWidth().claySurface(cornerRadius = 24.dp, elevation = 6.dp).padding(16.dp),
+      ) {
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+          Text(
+            text = "جودة الفيديو الافتراضية",
+            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+            color = ClayInk,
+          )
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+          ) {
+            VideoQuality.entries.forEach { q ->
+              val active = q == videoQuality
+              Box(
+                modifier =
+                  Modifier.weight(1f)
+                    .height(44.dp)
+                    .then(
+                      if (active) {
+                        Modifier.clayColoredButton(
+                          cornerRadius = 14.dp,
+                          topColor = CoralTop,
+                          bottomColor = CoralBase,
+                          lipColor = CoralDeep,
+                          shadowColor = CoralShadow.copy(alpha = 0.38f),
+                          elevation = 4.dp,
+                        )
+                      } else {
+                        Modifier.claySurface(cornerRadius = 14.dp, elevation = 3.dp)
+                      },
+                    )
+                    .clip(RoundedCornerShape(14.dp))
+                    .clickable { onVideoQualityChange(q) },
+                contentAlignment = Alignment.Center,
+              ) {
+                Text(
+                  text = q.labelAr,
+                  style =
+                    MaterialTheme.typography.labelMedium.copy(
+                      fontWeight = FontWeight.Bold,
+                      textDirection = TextDirection.Ltr,
+                    ),
+                  color = if (active) Color.White else ClayInk,
+                )
+              }
+            }
+          }
+
+          ClayDashedDivider(modifier = Modifier.padding(vertical = 2.dp))
+
+          Text(
+            text = "صيغة الصوت",
+            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+            color = ClayInk,
+          )
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+          ) {
+            AudioFormat.entries.forEach { fmt ->
+              val active = fmt == audioFormat
+              Box(
+                modifier =
+                  Modifier.weight(1f)
+                    .height(44.dp)
+                    .then(
+                      if (active) {
+                        Modifier.clayColoredButton(
+                          cornerRadius = 14.dp,
+                          topColor = TealTop,
+                          bottomColor = TealBase,
+                          lipColor = TealDeep,
+                          shadowColor = TealShadow.copy(alpha = 0.38f),
+                          elevation = 4.dp,
+                        )
+                      } else {
+                        Modifier.claySurface(cornerRadius = 14.dp, elevation = 3.dp)
+                      },
+                    )
+                    .clip(RoundedCornerShape(14.dp))
+                    .clickable { onAudioFormatChange(fmt) },
+                contentAlignment = Alignment.Center,
+              ) {
+                Text(
+                  text = fmt.labelAr,
+                  style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                  color = if (active) Color.White else ClayInk,
+                )
+              }
+            }
+          }
+        }
+      }
+    }
+
+    // All Switches Card
     item {
       Box(
         modifier =
@@ -449,11 +641,11 @@ fun SettingsTabContent(
             subtitle = "التقاط الروابط المدعومة من الحافظة فوراً",
             checked = autoStartEnabled,
             onCheckedChange = onAutoStartChange,
-            icon = Icons.Rounded.Wifi,
+            icon = Icons.Rounded.Bolt,
             isTealBadge = true,
             switchTag = "settings_auto_start_switch",
           )
-          ClayDashedDivider(modifier = Modifier.padding(vertical = 4.dp))
+          ClayDashedDivider(modifier = Modifier.padding(vertical = 3.dp))
           ClaySwitchSettingRow(
             title = "مسح الحافظة بعد الالتقاط",
             subtitle = "منع إعادة تحميل نفس الرابط مرتين",
@@ -462,6 +654,36 @@ fun SettingsTabContent(
             icon = Icons.Rounded.CleaningServices,
             isTealBadge = false,
             switchTag = "settings_clear_clipboard_switch",
+          )
+          ClayDashedDivider(modifier = Modifier.padding(vertical = 3.dp))
+          ClaySwitchSettingRow(
+            title = "التحميل عبر Wi-Fi فقط",
+            subtitle = "حماية بيانات الجوال أثناء الالتقاط التلقائي",
+            checked = wifiOnlyEnabled,
+            onCheckedChange = onWifiOnlyChange,
+            icon = Icons.Rounded.Wifi,
+            isTealBadge = true,
+            switchTag = "settings_wifi_only_switch",
+          )
+          ClayDashedDivider(modifier = Modifier.padding(vertical = 3.dp))
+          ClaySwitchSettingRow(
+            title = "تحميل قوائم التشغيل كاملة",
+            subtitle = "السماح بتحميل Playlist بدلاً من فيديو واحد",
+            checked = downloadPlaylistEnabled,
+            onCheckedChange = onDownloadPlaylistChange,
+            icon = Icons.Rounded.PlaylistPlay,
+            isTealBadge = false,
+            switchTag = "settings_playlist_switch",
+          )
+          ClayDashedDivider(modifier = Modifier.padding(vertical = 3.dp))
+          ClaySwitchSettingRow(
+            title = "دمج الترجمة التلقائية",
+            subtitle = "تضمين الترجمة العربية والإنجليزية في الفيديو",
+            checked = embedSubtitlesEnabled,
+            onCheckedChange = onEmbedSubtitlesChange,
+            icon = Icons.Rounded.ClosedCaption,
+            isTealBadge = true,
+            switchTag = "settings_subtitles_switch",
           )
         }
       }
@@ -631,7 +853,7 @@ fun ClaySwitchSettingRow(
   subtitle: String,
   checked: Boolean,
   onCheckedChange: (Boolean) -> Unit,
-  icon: androidx.compose.ui.graphics.vector.ImageVector,
+  icon: ImageVector,
   isTealBadge: Boolean,
   switchTag: String,
 ) {
@@ -685,7 +907,7 @@ fun ClaySwitchSettingRow(
 fun ClayEmptyMessageCard(
   title: String,
   subtitle: String,
-  icon: androidx.compose.ui.graphics.vector.ImageVector,
+  icon: ImageVector,
   modifier: Modifier = Modifier,
 ) {
   Box(

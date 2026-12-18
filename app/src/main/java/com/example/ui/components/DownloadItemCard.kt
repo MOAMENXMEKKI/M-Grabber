@@ -1,11 +1,14 @@
 package com.example.ui.components
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -14,12 +17,12 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.ChevronLeft
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.HourglassTop
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -30,6 +33,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDirection
@@ -55,13 +60,18 @@ import com.example.ui.theme.TealTop
 @Composable
 fun DownloadItemCard(
   item: DownloadItem,
+  onCancel: () -> Unit,
   onRetry: () -> Unit,
   onDismiss: () -> Unit,
+  onOpen: () -> Unit,
+  onShare: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
   if (item.status == DownloadStatus.DONE) {
     CompletedDownloadClayCard(
       item = item,
+      onOpen = onOpen,
+      onShare = onShare,
       onDismiss = onDismiss,
       modifier = modifier,
     )
@@ -69,12 +79,29 @@ fun DownloadItemCard(
   }
 
   val isAudio = item.mode == DownloadMode.AUDIO
+  val isFailedOrCancelled =
+    item.status == DownloadStatus.FAILED || item.status == DownloadStatus.CANCELLED
   val accentColor =
     when {
-      item.status == DownloadStatus.FAILED -> StatusError
+      isFailedOrCancelled -> StatusError
       isAudio -> TealBase
       else -> CoralBase
     }
+
+  val qualityLabel =
+    if (isAudio) item.audioFormat.labelAr else item.quality.labelAr
+  val metaLine =
+    buildList {
+      add(item.platform.displayName)
+      add(qualityLabel)
+      if (!item.sizeText.isNullOrBlank()) add(item.sizeText)
+    }.joinToString(" • ")
+
+  val bottomDetail =
+    buildList {
+      if (!item.speedText.isNullOrBlank()) add(item.speedText)
+      if (!item.etaText.isNullOrBlank()) add("${item.etaText} متبقي")
+    }.joinToString(" • ").ifBlank { item.message }
 
   Box(
     modifier =
@@ -89,14 +116,15 @@ fun DownloadItemCard(
       verticalAlignment = Alignment.CenterVertically,
       horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-      // Start (Right in RTL): Rounded artwork thumbnail with play / music badge
+      // Real thumbnail preview (with platform clay gradient fallback)
       MediaThumbnailClay(
         platform = item.platform,
         isAudio = isAudio,
-        isFailed = item.status == DownloadStatus.FAILED,
+        isFailed = isFailedOrCancelled,
+        thumbnailUrl = item.thumbnailUrl,
+        badgeLabel = item.durationText ?: qualityLabel,
       )
 
-      // Middle: Title, metadata, clay progress bar, % + status message
       Column(
         modifier = Modifier.weight(1f),
         verticalArrangement = Arrangement.spacedBy(3.dp),
@@ -110,7 +138,7 @@ fun DownloadItemCard(
         )
 
         Text(
-          text = "${item.platform.displayName} • ${item.mode.labelAr} • ${item.status.labelAr}",
+          text = metaLine,
           style = MaterialTheme.typography.bodySmall.copy(textDirection = TextDirection.Content),
           color = ClayInkMuted,
           maxLines = 1,
@@ -120,8 +148,8 @@ fun DownloadItemCard(
         Spacer(modifier = Modifier.height(1.dp))
 
         ClayProgressBar(
-          progressPercent = if (item.status == DownloadStatus.FAILED) 100 else item.progress,
-          isTeal = isAudio && item.status != DownloadStatus.FAILED,
+          progressPercent = if (isFailedOrCancelled) 100 else item.progress,
+          isTeal = isAudio && !isFailedOrCancelled,
         )
 
         Row(
@@ -140,9 +168,9 @@ fun DownloadItemCard(
             color = accentColor,
           )
           Text(
-            text = item.message,
+            text = bottomDetail,
             style = MaterialTheme.typography.labelSmall,
-            color = if (item.status == DownloadStatus.FAILED) StatusError else ClayInkMuted,
+            color = if (isFailedOrCancelled) StatusError else ClayInkMuted,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.padding(start = 8.dp),
@@ -150,64 +178,51 @@ fun DownloadItemCard(
         }
       }
 
-      // End (Left in RTL): Raised circular action button
-      when (item.status) {
-        DownloadStatus.FAILED -> {
-          Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(2.dp),
-          ) {
-            ClayCircleButton(
-              onClick = onRetry,
-              contentDescription = "إعادة المحاولة",
-              size = 40.dp,
-              modifier = Modifier.testTag("retry_button_${item.id}"),
-            ) {
-              Icon(
-                imageVector = Icons.Rounded.Refresh,
-                contentDescription = null,
-                tint = CoralBase,
-                modifier = Modifier.size(20.dp),
-              )
-            }
-          }
-        }
-        DownloadStatus.QUEUED -> {
+      if (isFailedOrCancelled) {
+        Column(
+          horizontalAlignment = Alignment.CenterHorizontally,
+          verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
           ClayCircleButton(
-            onClick = {},
-            contentDescription = "في الانتظار",
-            size = 42.dp,
+            onClick = onRetry,
+            contentDescription = "إعادة المحاولة",
+            size = 36.dp,
+            modifier = Modifier.testTag("retry_button_${item.id}"),
           ) {
             Icon(
-              imageVector = Icons.Rounded.HourglassTop,
+              imageVector = Icons.Rounded.Refresh,
               contentDescription = null,
               tint = CoralBase,
-              modifier = Modifier.size(20.dp),
+              modifier = Modifier.size(18.dp),
+            )
+          }
+          ClayCircleButton(
+            onClick = onDismiss,
+            contentDescription = "حذف من القائمة",
+            size = 32.dp,
+            modifier = Modifier.testTag("dismiss_button_${item.id}"),
+          ) {
+            Icon(
+              imageVector = Icons.Rounded.Close,
+              contentDescription = null,
+              tint = ClayInkMuted,
+              modifier = Modifier.size(15.dp),
             )
           }
         }
-        else -> {
-          ClayCircleButton(
-            onClick = {},
-            contentDescription = "جاري التحميل",
-            size = 42.dp,
-          ) {
-            // Subtle pause-bar glyph aesthetic echoing reference card
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-              Box(
-                modifier =
-                  Modifier.size(width = 4.dp, height = 14.dp)
-                    .clip(RoundedCornerShape(2.dp))
-                    .background(if (isAudio) TealBase else CoralBase),
-              )
-              Box(
-                modifier =
-                  Modifier.size(width = 4.dp, height = 14.dp)
-                    .clip(RoundedCornerShape(2.dp))
-                    .background(if (isAudio) TealBase else CoralBase),
-              )
-            }
-          }
+      } else {
+        ClayCircleButton(
+          onClick = onCancel,
+          contentDescription = "إيقاف وإلغاء التحميل",
+          size = 42.dp,
+          modifier = Modifier.testTag("cancel_button_${item.id}"),
+        ) {
+          Icon(
+            imageVector = Icons.Rounded.Stop,
+            contentDescription = null,
+            tint = if (isAudio) TealBase else CoralBase,
+            modifier = Modifier.size(22.dp),
+          )
         }
       }
     }
@@ -217,23 +232,33 @@ fun DownloadItemCard(
 @Composable
 private fun CompletedDownloadClayCard(
   item: DownloadItem,
+  onOpen: () -> Unit,
+  onShare: () -> Unit,
   onDismiss: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
+  val sub =
+    buildList {
+      add(item.title)
+      if (!item.sizeText.isNullOrBlank()) add(item.sizeText)
+      else add(item.platform.displayName)
+    }.joinToString(" • ")
+
   Box(
     modifier =
       modifier
         .fillMaxWidth()
         .testTag("download_card_${item.id}")
         .claySurface(cornerRadius = 24.dp, elevation = 6.dp)
-        .padding(horizontal = 14.dp, vertical = 12.dp),
+        .clip(RoundedCornerShape(24.dp))
+        .clickable(enabled = item.savedUri != null, onClick = onOpen)
+        .padding(horizontal = 12.dp, vertical = 12.dp),
   ) {
     Row(
       modifier = Modifier.fillMaxWidth(),
       verticalAlignment = Alignment.CenterVertically,
-      horizontalArrangement = Arrangement.spacedBy(12.dp),
+      horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-      // Start (Right in RTL): Sculpted glowing 3D teal check circle
       Box(
         modifier =
           Modifier.size(46.dp).clayColoredButton(
@@ -261,7 +286,7 @@ private fun CompletedDownloadClayCard(
           color = ClayInk,
         )
         Text(
-          text = "${item.title} • ${item.savedLocation ?: item.platform.displayName}",
+          text = sub,
           style = MaterialTheme.typography.bodySmall,
           color = ClayInkMuted,
           maxLines = 1,
@@ -269,16 +294,26 @@ private fun CompletedDownloadClayCard(
         )
       }
 
-      Text(
-        text = "مكتمل",
-        style = MaterialTheme.typography.labelSmall,
-        color = TealBase,
-      )
+      if (item.savedUri != null) {
+        ClayCircleButton(
+          onClick = onShare,
+          contentDescription = "مشاركة الملف",
+          size = 36.dp,
+          modifier = Modifier.testTag("share_button_${item.id}"),
+        ) {
+          Icon(
+            imageVector = Icons.Rounded.Share,
+            contentDescription = null,
+            tint = TealBase,
+            modifier = Modifier.size(16.dp),
+          )
+        }
+      }
 
       ClayCircleButton(
         onClick = onDismiss,
         contentDescription = "إزالة من القائمة",
-        size = 34.dp,
+        size = 36.dp,
         modifier = Modifier.testTag("dismiss_button_${item.id}"),
       ) {
         Icon(
@@ -297,7 +332,10 @@ private fun MediaThumbnailClay(
   platform: SupportedPlatform,
   isAudio: Boolean,
   isFailed: Boolean,
+  thumbnailUrl: String?,
+  badgeLabel: String,
 ) {
+  val bitmap = rememberThumbnailBitmap(thumbnailUrl)
   val gradientColors =
     when {
       isFailed -> listOf(Color(0xFFF6C2BA), Color(0xFFE07C6D))
@@ -317,6 +355,16 @@ private fun MediaThumbnailClay(
         .background(Brush.linearGradient(gradientColors)),
     contentAlignment = Alignment.Center,
   ) {
+    if (bitmap != null) {
+      Image(
+        bitmap = bitmap.asImageBitmap(),
+        contentDescription = null,
+        contentScale = ContentScale.Crop,
+        modifier = Modifier.fillMaxSize(),
+      )
+      Box(modifier = Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.16f)))
+    }
+
     if (isFailed) {
       Icon(
         imageVector = Icons.Rounded.WarningAmber,
@@ -352,7 +400,7 @@ private fun MediaThumbnailClay(
         modifier =
           Modifier.size(32.dp)
             .clip(CircleShape)
-            .background(Color.White.copy(alpha = 0.28f)),
+            .background(Color.White.copy(alpha = 0.30f)),
         contentAlignment = Alignment.Center,
       ) {
         Icon(
@@ -364,20 +412,20 @@ private fun MediaThumbnailClay(
       }
     }
 
-    // Tiny platform label pill on bottom-start matching duration pill style
     Box(
       modifier =
         Modifier.align(Alignment.BottomStart)
           .padding(5.dp)
           .clip(RoundedCornerShape(6.dp))
-          .background(Color.Black.copy(alpha = 0.42f))
+          .background(Color.Black.copy(alpha = 0.52f))
           .padding(horizontal = 5.dp, vertical = 1.dp),
     ) {
       Text(
-        text = if (isAudio) "HQ" else "4K",
+        text = badgeLabel,
         color = Color.White,
         fontSize = 9.sp,
         fontWeight = FontWeight.Bold,
+        maxLines = 1,
       )
     }
   }

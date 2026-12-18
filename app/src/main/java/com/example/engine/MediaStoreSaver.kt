@@ -12,6 +12,7 @@ data class SavedMediaEntry(
   val uri: Uri,
   val displayName: String,
   val relativeFolder: String,
+  val mimeType: String,
 )
 
 /**
@@ -90,6 +91,7 @@ object MediaStoreSaver {
       uri = itemUri,
       displayName = displayName,
       relativeFolder = relativeFolder,
+      mimeType = mimeType,
     )
   }
 

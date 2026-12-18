@@ -13,17 +13,14 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -54,6 +51,7 @@ import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.VerticalAlignBottom
+import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -65,7 +63,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -81,11 +78,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
+import com.example.data.AudioFormat
 import com.example.data.DownloadItem
 import com.example.data.DownloadMode
 import com.example.data.DownloadStatus
 import com.example.data.EngineStatus
 import com.example.data.SavedMediaFile
+import com.example.data.VideoQuality
 import com.example.ui.components.ClayCircleButton
 import com.example.ui.components.ClayDashedDivider
 import com.example.ui.components.ClayEmptyMessageCard
@@ -100,7 +99,6 @@ import com.example.ui.components.clayColoredButton
 import com.example.ui.components.clayInsetWell
 import com.example.ui.components.claySurface
 import com.example.ui.theme.ClayBackground
-import com.example.ui.theme.ClayHighlightWhite
 import com.example.ui.theme.ClayInk
 import com.example.ui.theme.ClayInkMuted
 import com.example.ui.theme.ClayInkSubtle
@@ -136,13 +134,24 @@ fun GrabberScreen(
   onUrlInputChange: (String) -> Unit,
   selectedMode: DownloadMode,
   onModeSelected: (DownloadMode) -> Unit,
+  videoQuality: VideoQuality,
+  onVideoQualityChange: (VideoQuality) -> Unit,
+  audioFormat: AudioFormat,
+  onAudioFormatChange: (AudioFormat) -> Unit,
   autoStartEnabled: Boolean,
   onAutoStartChange: (Boolean) -> Unit,
   clearClipboardEnabled: Boolean,
   onClearClipboardChange: (Boolean) -> Unit,
+  wifiOnlyEnabled: Boolean,
+  onWifiOnlyChange: (Boolean) -> Unit,
+  downloadPlaylistEnabled: Boolean,
+  onDownloadPlaylistChange: (Boolean) -> Unit,
+  embedSubtitlesEnabled: Boolean,
+  onEmbedSubtitlesChange: (Boolean) -> Unit,
   hasCookies: Boolean,
   cookiesSizeLabel: String,
   engineStatus: EngineStatus,
+  isUpdatingEngine: Boolean,
   downloads: List<DownloadItem>,
   savedFiles: List<SavedMediaFile>,
   isLoadingFiles: Boolean,
@@ -150,11 +159,18 @@ fun GrabberScreen(
   onPasteClick: () -> Unit,
   onDownloadClick: () -> Unit,
   onPlatformHintClick: (String) -> Unit,
+  onUpdateEngineClick: () -> Unit,
   onImportCookiesClick: () -> Unit,
   onDeleteCookiesClick: () -> Unit,
   onRefreshFiles: () -> Unit,
+  onOpenFile: (SavedMediaFile) -> Unit,
+  onShareFile: (SavedMediaFile) -> Unit,
+  onDeleteFile: (SavedMediaFile) -> Unit,
+  onCancelItem: (String) -> Unit,
   onRetryItem: (String) -> Unit,
   onDismissItem: (String) -> Unit,
+  onOpenItem: (DownloadItem) -> Unit,
+  onShareItem: (DownloadItem) -> Unit,
   onClearFinished: () -> Unit,
   onShowStatusMessage: (String) -> Unit,
   modifier: Modifier = Modifier,
@@ -194,10 +210,23 @@ fun GrabberScreen(
                 onUrlInputChange = onUrlInputChange,
                 selectedMode = selectedMode,
                 onModeSelected = onModeSelected,
+                videoQuality = videoQuality,
+                onCycleQuality = {
+                  if (selectedMode == DownloadMode.AUDIO) {
+                    val all = AudioFormat.entries
+                    onAudioFormatChange(all[(all.indexOf(audioFormat) + 1) % all.size])
+                  } else {
+                    val all = VideoQuality.entries
+                    onVideoQualityChange(all[(all.indexOf(videoQuality) + 1) % all.size])
+                  }
+                },
+                audioFormat = audioFormat,
                 autoStartEnabled = autoStartEnabled,
                 onAutoStartChange = onAutoStartChange,
                 clearClipboardEnabled = clearClipboardEnabled,
                 onClearClipboardChange = onClearClipboardChange,
+                wifiOnlyEnabled = wifiOnlyEnabled,
+                onWifiOnlyChange = onWifiOnlyChange,
                 engineStatus = engineStatus,
                 downloads = downloads,
                 activeCount = activeCount,
@@ -206,8 +235,11 @@ fun GrabberScreen(
                 onPlatformHintClick = onPlatformHintClick,
                 onOpenSettings = { onTabSelected(GrabberTab.SETTINGS) },
                 onViewAllDownloads = { onTabSelected(GrabberTab.DOWNLOADS) },
+                onCancelItem = onCancelItem,
                 onRetryItem = onRetryItem,
                 onDismissItem = onDismissItem,
+                onOpenItem = onOpenItem,
+                onShareItem = onShareItem,
                 onBellClick = {
                   val msg =
                     when (engineStatus) {
@@ -224,8 +256,11 @@ fun GrabberScreen(
             GrabberTab.DOWNLOADS -> {
               DownloadsTabContent(
                 downloads = downloads,
+                onCancelItem = onCancelItem,
                 onRetryItem = onRetryItem,
                 onDismissItem = onDismissItem,
+                onOpenItem = onOpenItem,
+                onShareItem = onShareItem,
                 onClearFinished = onClearFinished,
               )
             }
@@ -234,6 +269,9 @@ fun GrabberScreen(
                 files = savedFiles,
                 isLoading = isLoadingFiles,
                 onRefresh = onRefreshFiles,
+                onOpenFile = onOpenFile,
+                onShareFile = onShareFile,
+                onDeleteFile = onDeleteFile,
               )
             }
             GrabberTab.SETTINGS -> {
@@ -242,9 +280,21 @@ fun GrabberScreen(
                 onAutoStartChange = onAutoStartChange,
                 clearClipboardEnabled = clearClipboardEnabled,
                 onClearClipboardChange = onClearClipboardChange,
+                wifiOnlyEnabled = wifiOnlyEnabled,
+                onWifiOnlyChange = onWifiOnlyChange,
+                downloadPlaylistEnabled = downloadPlaylistEnabled,
+                onDownloadPlaylistChange = onDownloadPlaylistChange,
+                embedSubtitlesEnabled = embedSubtitlesEnabled,
+                onEmbedSubtitlesChange = onEmbedSubtitlesChange,
+                videoQuality = videoQuality,
+                onVideoQualityChange = onVideoQualityChange,
+                audioFormat = audioFormat,
+                onAudioFormatChange = onAudioFormatChange,
                 hasCookies = hasCookies,
                 cookiesSizeLabel = cookiesSizeLabel,
                 engineStatus = engineStatus,
+                isUpdatingEngine = isUpdatingEngine,
+                onUpdateEngineClick = onUpdateEngineClick,
                 onImportCookiesClick = onImportCookiesClick,
                 onDeleteCookiesClick = onDeleteCookiesClick,
               )
@@ -252,7 +302,6 @@ fun GrabberScreen(
           }
         }
 
-        // Exact floating 3D clay bottom navigation bar
         FloatingClayBottomNav(
           activeTab = activeTab,
           onTabSelected = onTabSelected,
@@ -272,10 +321,15 @@ private fun HomeTabContent(
   onUrlInputChange: (String) -> Unit,
   selectedMode: DownloadMode,
   onModeSelected: (DownloadMode) -> Unit,
+  videoQuality: VideoQuality,
+  audioFormat: AudioFormat,
+  onCycleQuality: () -> Unit,
   autoStartEnabled: Boolean,
   onAutoStartChange: (Boolean) -> Unit,
   clearClipboardEnabled: Boolean,
   onClearClipboardChange: (Boolean) -> Unit,
+  wifiOnlyEnabled: Boolean,
+  onWifiOnlyChange: (Boolean) -> Unit,
   engineStatus: EngineStatus,
   downloads: List<DownloadItem>,
   activeCount: Int,
@@ -284,16 +338,25 @@ private fun HomeTabContent(
   onPlatformHintClick: (String) -> Unit,
   onOpenSettings: () -> Unit,
   onViewAllDownloads: () -> Unit,
+  onCancelItem: (String) -> Unit,
   onRetryItem: (String) -> Unit,
   onDismissItem: (String) -> Unit,
+  onOpenItem: (DownloadItem) -> Unit,
+  onShareItem: (DownloadItem) -> Unit,
   onBellClick: () -> Unit,
 ) {
+  val qualityPillLabel =
+    if (selectedMode == DownloadMode.AUDIO) {
+      "صوت: ${audioFormat.labelAr}"
+    } else {
+      "الجودة: ${videoQuality.labelAr}"
+    }
+
   LazyColumn(
     modifier = Modifier.fillMaxSize(),
     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 108.dp),
     verticalArrangement = Arrangement.spacedBy(16.dp),
   ) {
-    // 1. Exact Top Header Bar
     item {
       ClayHeaderBar(
         hasUpdateDot = engineStatus is EngineStatus.Updating || engineStatus is EngineStatus.FallbackOnly,
@@ -302,7 +365,6 @@ private fun HomeTabContent(
       )
     }
 
-    // 2. Exact Link Capture Card
     item {
       LinkCaptureClayCard(
         urlInput = urlInput,
@@ -314,17 +376,36 @@ private fun HomeTabContent(
       )
     }
 
-    // 3. Exact Download Mode Selector ("وضع التحميل")
     item {
       Column(
         modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(10.dp),
       ) {
-        Text(
-          text = "وضع التحميل",
-          style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-          color = ClayInk,
-        )
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+          Text(
+            text = "وضع التحميل",
+            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+            color = ClayInk,
+          )
+          Box(
+            modifier =
+              Modifier.claySurface(cornerRadius = 999.dp, elevation = 3.dp)
+                .clip(RoundedCornerShape(999.dp))
+                .testTag("quick_quality_pill")
+                .clickable(onClick = onCycleQuality)
+                .padding(horizontal = 12.dp, vertical = 6.dp),
+          ) {
+            Text(
+              text = qualityPillLabel,
+              style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+              color = if (selectedMode == DownloadMode.AUDIO) TealSoftText else CoralDeep,
+            )
+          }
+        }
 
         Row(
           modifier = Modifier.fillMaxWidth(),
@@ -367,7 +448,6 @@ private fun HomeTabContent(
       }
     }
 
-    // 4. Exact Giant Coral 3D Download Button ("تنزيل الآن")
     item {
       Box(
         modifier =
@@ -391,7 +471,6 @@ private fun HomeTabContent(
           verticalAlignment = Alignment.CenterVertically,
           horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-          // Right (Start in RTL): Soft beveled circular download icon
           Box(
             modifier =
               Modifier.size(44.dp)
@@ -407,7 +486,6 @@ private fun HomeTabContent(
             )
           }
 
-          // Center: Title + Subtitle
           Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Text(
               text = "تنزيل الآن",
@@ -419,13 +497,12 @@ private fun HomeTabContent(
               color = Color.White,
             )
             Text(
-              text = "تحميل بجودة عالية",
+              text = if (selectedMode == DownloadMode.AUDIO) "صوت بجودة ${audioFormat.labelAr}" else "تحميل بجودة ${videoQuality.labelAr}",
               style = MaterialTheme.typography.labelSmall,
               color = Color.White.copy(alpha = 0.90f),
             )
           }
 
-          // Left (End in RTL): Double arrow pointing left
           Icon(
             imageVector = Icons.Rounded.KeyboardDoubleArrowLeft,
             contentDescription = null,
@@ -436,7 +513,6 @@ private fun HomeTabContent(
       }
     }
 
-    // 5. Exact Settings Switches Card
     item {
       Box(
         modifier =
@@ -464,11 +540,20 @@ private fun HomeTabContent(
             isTealBadge = false,
             switchTag = "clear_clipboard_switch",
           )
+          ClayDashedDivider(modifier = Modifier.padding(vertical = 2.dp))
+          ClaySwitchSettingRow(
+            title = "التنزيل عبر Wi-Fi فقط",
+            subtitle = "توفير بيانات الجوال عند التحميل التلقائي",
+            checked = wifiOnlyEnabled,
+            onCheckedChange = onWifiOnlyChange,
+            icon = Icons.Rounded.Wifi,
+            isTealBadge = true,
+            switchTag = "wifi_only_switch",
+          )
         }
       }
     }
 
-    // 6. Exact Downloads Section Header ("عمليات التنزيل")
     item {
       Row(
         modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
@@ -533,7 +618,6 @@ private fun HomeTabContent(
       }
     }
 
-    // 7. Real Downloads List or Clean Clay Empty State
     if (downloads.isEmpty()) {
       item {
         ClayEmptyMessageCard(
@@ -546,8 +630,11 @@ private fun HomeTabContent(
       items(downloads.take(5), key = { it.id }) { item ->
         DownloadItemCard(
           item = item,
+          onCancel = { onCancelItem(item.id) },
           onRetry = { onRetryItem(item.id) },
           onDismiss = { onDismissItem(item.id) },
+          onOpen = { onOpenItem(item) },
+          onShare = { onShareItem(item) },
         )
       }
     }
@@ -565,7 +652,6 @@ private fun ClayHeaderBar(
     verticalAlignment = Alignment.CenterVertically,
     horizontalArrangement = Arrangement.SpaceBetween,
   ) {
-    // Right (Start in RTL): 3D Clay Grabber logo + Title & Subtitle
     Row(
       verticalAlignment = Alignment.CenterVertically,
       horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -597,7 +683,6 @@ private fun ClayHeaderBar(
       }
     }
 
-    // Left (End in RTL): Raised Settings & Bell buttons
     Row(
       verticalAlignment = Alignment.CenterVertically,
       horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -650,7 +735,6 @@ private fun LinkCaptureClayCard(
         .padding(14.dp),
   ) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-      // Top mini bar: Mint "رابط التحميل" chip + supported platforms link
       Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
@@ -703,7 +787,6 @@ private fun LinkCaptureClayCard(
         }
       }
 
-      // Inner recessed URL well
       Row(
         modifier =
           Modifier.fillMaxWidth()
@@ -713,7 +796,6 @@ private fun LinkCaptureClayCard(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
       ) {
-        // Right (Start in RTL): 3D Teal circular link icon
         Box(
           modifier =
             Modifier.size(42.dp)
@@ -735,7 +817,6 @@ private fun LinkCaptureClayCard(
           )
         }
 
-        // Editable URL input field
         Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
           if (urlInput.isEmpty()) {
             Text(
@@ -766,7 +847,6 @@ private fun LinkCaptureClayCard(
           )
         }
 
-        // Left (End in RTL): Raised 3D cream Paste pill (or Clear when non-empty)
         if (urlInput.isNotBlank()) {
           ClayCircleButton(
             onClick = { onUrlInputChange("") },
@@ -817,7 +897,6 @@ private fun LinkCaptureClayCard(
         }
       }
 
-      // Bottom row: Raised 3D circular platform badges + "+10 منصات أخرى"
       Row(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -892,10 +971,7 @@ private fun ModeClayPill(
         )
       } else {
         Box(
-          modifier =
-            Modifier.size(34.dp)
-              .clip(CircleShape)
-              .background(iconCircleBg),
+          modifier = Modifier.size(34.dp).clip(CircleShape).background(iconCircleBg),
           contentAlignment = Alignment.Center,
         ) {
           Icon(

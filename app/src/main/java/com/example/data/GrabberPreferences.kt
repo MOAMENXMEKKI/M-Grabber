@@ -21,6 +21,42 @@ class GrabberPreferences(context: Context) {
       prefs.edit().putBoolean(KEY_CLEAR_CLIPBOARD, value).apply()
     }
 
+  var wifiOnly: Boolean
+    get() = prefs.getBoolean(KEY_WIFI_ONLY, false)
+    set(value) {
+      prefs.edit().putBoolean(KEY_WIFI_ONLY, value).apply()
+    }
+
+  var downloadPlaylist: Boolean
+    get() = prefs.getBoolean(KEY_PLAYLIST, false)
+    set(value) {
+      prefs.edit().putBoolean(KEY_PLAYLIST, value).apply()
+    }
+
+  var embedSubtitles: Boolean
+    get() = prefs.getBoolean(KEY_SUBTITLES, false)
+    set(value) {
+      prefs.edit().putBoolean(KEY_SUBTITLES, value).apply()
+    }
+
+  var videoQuality: VideoQuality
+    get() =
+      runCatching {
+        VideoQuality.valueOf(prefs.getString(KEY_VIDEO_QUALITY, VideoQuality.BEST_4K.name) ?: VideoQuality.BEST_4K.name)
+      }.getOrDefault(VideoQuality.BEST_4K)
+    set(value) {
+      prefs.edit().putString(KEY_VIDEO_QUALITY, value.name).apply()
+    }
+
+  var audioFormat: AudioFormat
+    get() =
+      runCatching {
+        AudioFormat.valueOf(prefs.getString(KEY_AUDIO_FORMAT, AudioFormat.BEST.name) ?: AudioFormat.BEST.name)
+      }.getOrDefault(AudioFormat.BEST)
+    set(value) {
+      prefs.edit().putString(KEY_AUDIO_FORMAT, value.name).apply()
+    }
+
   fun cookiesFile(): File = File(appContext.filesDir, COOKIES_FILE_NAME)
 
   fun hasCookies(): Boolean {
@@ -60,6 +96,11 @@ class GrabberPreferences(context: Context) {
     private const val PREFS_NAME = "grabber_prefs"
     private const val KEY_AUTO_START = "auto_start_download"
     private const val KEY_CLEAR_CLIPBOARD = "clear_clipboard_after_capture"
+    private const val KEY_WIFI_ONLY = "wifi_only"
+    private const val KEY_PLAYLIST = "download_playlist"
+    private const val KEY_SUBTITLES = "embed_subtitles"
+    private const val KEY_VIDEO_QUALITY = "video_quality"
+    private const val KEY_AUDIO_FORMAT = "audio_format"
     private const val COOKIES_FILE_NAME = "cookies.txt"
   }
 }

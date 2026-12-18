@@ -10,6 +10,8 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.os.IBinder
 import android.os.PowerManager
 import android.util.Log
@@ -23,15 +25,19 @@ import com.example.data.DownloadItem
 import com.example.data.DownloadMode
 import com.example.data.DownloadState
 import com.example.data.DownloadStatus
+import com.example.data.GrabberPreferences
 import com.example.engine.FallbackScraper
 import com.example.engine.MediaStoreSaver
 import com.example.engine.SavedMediaEntry
 import com.example.engine.UrlSupport
 import com.example.engine.YoutubeDlRunner
 import java.io.File
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
@@ -43,11 +49,14 @@ class DownloadService : Service() {
   private val semaphore = Semaphore(MAX_PARALLEL_DOWNLOADS)
   private val pendingOrRunning = AtomicInteger(0)
   private val completionNotifCounter = AtomicInteger(1000)
+  private val activeJobs = ConcurrentHashMap<String, Job>()
+  private val cancelledIds = ConcurrentHashMap.newKeySet<String>()
   private val fallbackScraper = FallbackScraper()
   private var wakeLock: PowerManager.WakeLock? = null
 
   override fun onCreate() {
     super.onCreate()
+    DownloadState.initHistory(this)
     createNotificationChannels()
     val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
     wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Grabber::DownloadWakeLock")
@@ -56,21 +65,39 @@ class DownloadService : Service() {
   override fun onBind(intent: Intent?): IBinder? = null
 
   override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-    val downloadId = intent?.getStringExtra(EXTRA_DOWNLOAD_ID)
-    startAsForegroundSafely()
-
-    if (downloadId != null) {
-      val item = DownloadState.getItem(downloadId)
-      if (item != null) {
-        launchDownloadJob(item)
-      } else {
+    when (intent?.action) {
+      ACTION_CANCEL -> {
+        val cancelId = intent.getStringExtra(EXTRA_DOWNLOAD_ID)
+        if (cancelId != null) {
+          cancelDownload(cancelId)
+        }
         maybeStopIfIdle()
+        return START_NOT_STICKY
       }
-    } else {
-      maybeStopIfIdle()
+      else -> {
+        val downloadId = intent?.getStringExtra(EXTRA_DOWNLOAD_ID)
+        startAsForegroundSafely()
+        if (downloadId != null) {
+          val item = DownloadState.getItem(downloadId)
+          if (item != null) {
+            launchDownloadJob(item)
+          } else {
+            maybeStopIfIdle()
+          }
+        } else {
+          maybeStopIfIdle()
+        }
+      }
     }
-
     return START_NOT_STICKY
+  }
+
+  private fun cancelDownload(downloadId: String) {
+    cancelledIds.add(downloadId)
+    YoutubeDlRunner.cancel(downloadId)
+    activeJobs.remove(downloadId)?.cancel()
+    DownloadState.markCancelled(downloadId)
+    refreshOngoingNotification()
   }
 
   private fun startAsForegroundSafely() {
@@ -87,46 +114,90 @@ class DownloadService : Service() {
     }
   }
 
+  private fun isOnWifi(): Boolean {
+    val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+    val network = cm.activeNetwork ?: return false
+    val caps = cm.getNetworkCapabilities(network) ?: return false
+    return caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)
+  }
+
   private fun launchDownloadJob(initialItem: DownloadItem) {
+    cancelledIds.remove(initialItem.id)
     pendingOrRunning.incrementAndGet()
     acquireWakeLockIfNeeded()
     refreshOngoingNotification()
 
-    serviceScope.launch {
-      val workDir = File(cacheDir, "downloads/${initialItem.id}")
-      try {
-        semaphore.withPermit {
-          processSingleDownload(initialItem, workDir)
-        }
-      } finally {
-        runCatching { workDir.deleteRecursively() }
-        val remaining = pendingOrRunning.decrementAndGet()
-        if (remaining <= 0) {
-          releaseWakeLock()
-          ServiceCompat.stopForeground(this@DownloadService, ServiceCompat.STOP_FOREGROUND_REMOVE)
-          stopSelf()
-        } else {
-          refreshOngoingNotification()
+    val job =
+      serviceScope.launch {
+        val workDir = File(cacheDir, "downloads/${initialItem.id}")
+        try {
+          semaphore.withPermit {
+            if (initialItem.id in cancelledIds) return@withPermit
+            processSingleDownload(initialItem, workDir)
+          }
+        } catch (_: CancellationException) {
+          DownloadState.markCancelled(initialItem.id)
+        } finally {
+          activeJobs.remove(initialItem.id)
+          runCatching { workDir.deleteRecursively() }
+          val remaining = pendingOrRunning.decrementAndGet()
+          if (remaining <= 0) {
+            releaseWakeLock()
+            ServiceCompat.stopForeground(this@DownloadService, ServiceCompat.STOP_FOREGROUND_REMOVE)
+            stopSelf()
+          } else {
+            refreshOngoingNotification()
+          }
         }
       }
-    }
+    activeJobs[initialItem.id] = job
   }
 
   private fun processSingleDownload(item: DownloadItem, workDir: File) {
+    // Enforce Wi-Fi only preference if enabled
+    val prefs = GrabberPreferences(applicationContext)
+    if (prefs.wifiOnly && !isOnWifi()) {
+      DownloadState.update(item.id, persist = true) {
+        it.copy(
+          status = DownloadStatus.FAILED,
+          progress = 0,
+          message = "بانتظار شبكة Wi-Fi (أعد المحاولة عند الاتصال)",
+        )
+      }
+      return
+    }
+
     DownloadState.update(item.id) {
       it.copy(
         status = DownloadStatus.RUNNING,
         progress = 0,
-        message = "جاري تجهيز التحميل…",
+        message = "جاري جلب تفاصيل الوسائط…",
       )
     }
     refreshOngoingNotification()
+
+    // Try fast metadata preview for real title, thumbnail & duration
+    val preview = YoutubeDlRunner.fetchPreviewMeta(applicationContext, item.url)
+    if (item.id in cancelledIds) {
+      DownloadState.markCancelled(item.id)
+      return
+    }
+    if (preview != null) {
+      DownloadState.update(item.id) { current ->
+        current.copy(
+          title = preview.title ?: current.title,
+          thumbnailUrl = preview.thumbnailUrl ?: current.thumbnailUrl,
+          durationText = preview.durationText ?: current.durationText,
+          message = "جاري بدء التحميل…",
+        )
+      }
+    }
 
     val preferAudio =
       item.mode == DownloadMode.AUDIO ||
         (item.mode == DownloadMode.AUTO && UrlSupport.isYouTubeMusic(item.url))
 
-    var finalTitle = item.title
+    var finalTitle = preview?.title ?: item.title
     var producedFiles: List<File> = emptyList()
     var usedFallback = false
     var ytDlpError: String? = null
@@ -137,25 +208,42 @@ class DownloadService : Service() {
           context = applicationContext,
           url = item.url,
           mode = item.mode,
+          quality = item.quality,
+          audioFormat = item.audioFormat,
+          downloadPlaylist = item.downloadPlaylist,
+          embedSubtitles = item.embedSubtitles,
           downloadId = item.id,
           targetDir = workDir,
-        ) { percent, msg ->
+        ) { tp ->
+          if (item.id in cancelledIds) return@download
           DownloadState.update(item.id) { current ->
             current.copy(
               status = DownloadStatus.RUNNING,
-              progress = percent,
-              message = msg,
+              progress = tp.percent,
+              message = tp.message,
+              sizeText = tp.sizeText ?: current.sizeText,
+              speedText = tp.speedText ?: current.speedText,
+              etaText = tp.etaText ?: current.etaText,
             )
           }
-          if (percent % 10 == 0 || percent == 100) {
+          if (tp.percent % 10 == 0 || tp.percent == 100) {
             refreshOngoingNotification()
           }
         }
       finalTitle = ytResult.title
       producedFiles = ytResult.files
     } catch (t: Throwable) {
+      if (item.id in cancelledIds) {
+        DownloadState.markCancelled(item.id)
+        return
+      }
       ytDlpError = t.localizedMessage ?: t.javaClass.simpleName
       Log.w(TAG, "yt-dlp failed for ${item.url}: $ytDlpError — attempting fallback")
+    }
+
+    if (item.id in cancelledIds) {
+      DownloadState.markCancelled(item.id)
+      return
     }
 
     if (producedFiles.isEmpty()) {
@@ -163,7 +251,7 @@ class DownloadService : Service() {
         it.copy(
           status = DownloadStatus.RUNNING,
           progress = 5,
-          message = "فشل yt-dlp، جاري تجربة الاستخراج الاحتياطي…",
+          message = "فشل yt-dlp، جاري الاستخراج الاحتياطي…",
         )
       }
       runCatching { workDir.deleteRecursively() }
@@ -173,25 +261,38 @@ class DownloadService : Service() {
           fallbackScraper.download(
             url = item.url,
             targetDir = workDir,
-          ) { percent, msg ->
+          ) { tp ->
+            if (item.id in cancelledIds) return@download
             DownloadState.update(item.id) { current ->
               current.copy(
                 status = DownloadStatus.RUNNING,
-                progress = percent,
-                message = msg,
+                progress = tp.percent,
+                message = tp.message,
+                sizeText = tp.sizeText ?: current.sizeText,
+                speedText = tp.speedText ?: current.speedText,
+                etaText = tp.etaText ?: current.etaText,
                 usedFallback = true,
               )
             }
           }
         finalTitle = fallbackResult.title
         producedFiles = fallbackResult.files
+        if (fallbackResult.thumbnailUrl != null) {
+          DownloadState.update(item.id) { it.copy(thumbnailUrl = fallbackResult.thumbnailUrl) }
+        }
       } catch (fallbackErr: Throwable) {
+        if (item.id in cancelledIds) {
+          DownloadState.markCancelled(item.id)
+          return
+        }
         val detail = fallbackErr.localizedMessage ?: ytDlpError ?: "خطأ غير معروف"
-        DownloadState.update(item.id) {
+        DownloadState.update(item.id, persist = true) {
           it.copy(
             status = DownloadStatus.FAILED,
             progress = 0,
             message = "تعذّر التحميل: $detail",
+            speedText = null,
+            etaText = null,
             usedFallback = true,
           )
         }
@@ -199,9 +300,15 @@ class DownloadService : Service() {
           title = getString(R.string.notif_failed_title),
           text = "$finalTitle — $detail",
           openUri = null,
+          mimeType = null,
         )
         return
       }
+    }
+
+    if (item.id in cancelledIds) {
+      DownloadState.markCancelled(item.id)
+      return
     }
 
     DownloadState.update(item.id) {
@@ -224,6 +331,7 @@ class DownloadService : Service() {
           title = getString(R.string.notif_done_title),
           text = "${entry.displayName}\n${getString(R.string.notif_saved_to, entry.relativeFolder)}",
           openUri = entry.uri,
+          mimeType = entry.mimeType,
         )
       }.onFailure { err ->
         saveError = err.localizedMessage ?: "فشل الحفظ"
@@ -233,11 +341,13 @@ class DownloadService : Service() {
 
     if (savedEntries.isEmpty()) {
       val reason = saveError ?: "تعذّر حفظ الملف في الجهاز"
-      DownloadState.update(item.id) {
+      DownloadState.update(item.id, persist = true) {
         it.copy(
           status = DownloadStatus.FAILED,
           progress = 0,
           message = reason,
+          speedText = null,
+          etaText = null,
           usedFallback = usedFallback,
         )
       }
@@ -245,10 +355,12 @@ class DownloadService : Service() {
         title = getString(R.string.notif_failed_title),
         text = "$finalTitle — $reason",
         openUri = null,
+        mimeType = null,
       )
       return
     }
 
+    val firstSaved = savedEntries.first()
     val folderSummary = savedEntries.map { it.relativeFolder }.distinct().joinToString(" · ")
     val message =
       if (savedEntries.size == 1) {
@@ -258,13 +370,17 @@ class DownloadService : Service() {
         "تم حفظ ${savedEntries.size} ملفات في $folderSummary"
       }
 
-    DownloadState.update(item.id) {
+    DownloadState.update(item.id, persist = true) {
       it.copy(
         title = finalTitle,
         progress = 100,
         status = DownloadStatus.DONE,
         message = message,
         savedLocation = folderSummary,
+        savedUri = firstSaved.uri.toString(),
+        savedMimeType = firstSaved.mimeType,
+        speedText = null,
+        etaText = null,
         usedFallback = usedFallback,
       )
     }
@@ -281,18 +397,14 @@ class DownloadService : Service() {
   private fun acquireWakeLockIfNeeded() {
     runCatching {
       val lock = wakeLock ?: return
-      if (!lock.isHeld) {
-        lock.acquire(WAKE_LOCK_TIMEOUT_MS)
-      }
+      if (!lock.isHeld) lock.acquire(WAKE_LOCK_TIMEOUT_MS)
     }
   }
 
   private fun releaseWakeLock() {
     runCatching {
       val lock = wakeLock ?: return
-      if (lock.isHeld) {
-        lock.release()
-      }
+      if (lock.isHeld) lock.release()
     }
   }
 
@@ -342,12 +454,13 @@ class DownloadService : Service() {
     title: String,
     text: String,
     openUri: android.net.Uri?,
+    mimeType: String?,
   ) {
     if (!canPostNotifications()) return
     val targetIntent =
       if (openUri != null) {
         Intent(Intent.ACTION_VIEW).apply {
-          setDataAndType(openUri, contentResolver.getType(openUri) ?: "*/*")
+          setDataAndType(openUri, mimeType ?: contentResolver.getType(openUri) ?: "*/*")
           addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
       } else {
@@ -429,6 +542,7 @@ class DownloadService : Service() {
     private const val CHANNEL_ONGOING = "grabber_ongoing"
     private const val CHANNEL_DONE = "grabber_done"
     const val EXTRA_DOWNLOAD_ID = "extra_download_id"
+    const val ACTION_CANCEL = "com.example.grabber.ACTION_CANCEL"
 
     fun enqueue(context: Context, downloadId: String) {
       val intent =
@@ -436,6 +550,19 @@ class DownloadService : Service() {
           putExtra(EXTRA_DOWNLOAD_ID, downloadId)
         }
       ContextCompat.startForegroundService(context, intent)
+    }
+
+    fun cancel(context: Context, downloadId: String) {
+      val intent =
+        Intent(context, DownloadService::class.java).apply {
+          action = ACTION_CANCEL
+          putExtra(EXTRA_DOWNLOAD_ID, downloadId)
+        }
+      runCatching { context.startService(intent) }.onFailure {
+        // Service may not be running (e.g. queued item restored after kill)
+        YoutubeDlRunner.cancel(downloadId)
+        DownloadState.markCancelled(downloadId)
+      }
     }
   }
 }

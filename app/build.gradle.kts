@@ -20,6 +20,13 @@ android {
     versionName = "1.0"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+
+    val arm64Only = project.findProperty("arm64Only")?.toString()?.toBoolean() ?: false
+    if (arm64Only) {
+      ndk {
+        abiFilters += "arm64-v8a"
+      }
+    }
   }
 
   // Do not remove or modify these signingConfigs. They are necessary for building, installing,

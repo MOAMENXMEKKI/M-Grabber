@@ -51,6 +51,13 @@ object MediaFilesRepository {
       results.sortedByDescending { it.dateAddedSec }
     }
 
+  suspend fun deleteMediaFile(context: Context, uri: Uri): Boolean =
+    withContext(Dispatchers.IO) {
+      runCatching {
+        context.contentResolver.delete(uri, null, null) > 0
+      }.getOrDefault(false)
+    }
+
   private fun queryCollection(
     context: Context,
     collection: Uri,
