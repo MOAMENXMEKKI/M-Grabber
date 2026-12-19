@@ -1025,7 +1025,7 @@ fun SettingsTabContent(
 
           ClayDashedDivider(modifier = Modifier.padding(vertical = 2.dp))
           Text(
-            text = "1. افتح LSPosed Manager وفعّل وحدة Grabber\n2. حدّد فيسبوك (Facebook / Facebook Lite) ضمن النطاق\n3. أوقف فيسبوك إجبارياً وأعد فتحه — يظهر الزر في أعلى يسار أيقونة البحث، ويمكن سحبه لأي مكان (والضغط المطوّل يعيده لمكانه التلقائي)",
+            text = "1. افتح LSPosed Manager وفعّل وحدة Grabber\n2. حدّد فيسبوك (Facebook / Facebook Lite) ضمن النطاق\n3. أوقف فيسبوك إجبارياً وأعد فتحه — تظهر أيقونة «تحميل» البيضاء بنفس شكل أيقونات فيسبوك أسفل زر الحفظ (Save)، والضغط عليها يفتح قائمة اختيار الجودة والصيغة",
             style = MaterialTheme.typography.bodySmall,
             color = ClayInk,
           )

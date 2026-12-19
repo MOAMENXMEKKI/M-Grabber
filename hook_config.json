@@ -1,20 +1,24 @@
 {
-  "version": 3,
+  "version": 4,
+  "button_label": "تحميل",
   "share_labels": [
     "share",
     "مشاركة",
     "إرسال",
     "send"
   ],
-  "anchor_labels": [
-    "share",
-    "more options",
-    "more",
-    "search",
-    "مشاركة",
-    "خيارات إضافية",
-    "المزيد",
-    "بحث"
+  "save_labels": [
+    "save",
+    "saved",
+    "bookmark",
+    "حفظ",
+    "تم الحفظ"
+  ],
+  "like_labels": [
+    "like",
+    "likes",
+    "أعجبني",
+    "إعجاب"
   ],
   "copy_labels": [
     "copy link",
@@ -31,7 +35,6 @@
     "تعليق",
     "بم تفكر"
   ],
-  "button_size_dp": 40,
-  "fallback_right_margin_dp": 108,
+  "fallback_right_margin_dp": 104,
   "fallback_top_extra_dp": 8
 }

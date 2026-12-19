@@ -331,7 +331,28 @@ class MainActivity : ComponentActivity() {
     val platform = UrlSupport.detectPlatform(url)
 
     if (UrlSupport.isSupported(url) || UrlSupport.isValidHttpUrl(url)) {
-      enqueueWithPrefs(url)
+      val overrideMode =
+        intent.getStringExtra("extra_mode")?.let { raw ->
+          runCatching { DownloadMode.valueOf(raw) }.getOrNull()
+        }
+      val overrideQuality =
+        intent.getStringExtra("extra_quality")?.let { raw ->
+          runCatching { VideoQuality.valueOf(raw) }.getOrNull()
+        }
+      val overrideAudio =
+        intent.getStringExtra("extra_audio_format")?.let { raw ->
+          runCatching { AudioFormat.valueOf(raw) }.getOrNull()
+        }
+      val item =
+        DownloadState.enqueue(
+          url = url,
+          mode = overrideMode ?: selectedMode,
+          quality = overrideQuality ?: videoQuality,
+          audioFormat = overrideAudio ?: audioFormat,
+          downloadPlaylist = downloadPlaylistEnabled,
+          embedSubtitles = embedSubtitlesEnabled,
+        )
+      DownloadService.enqueue(this, item.id)
       showMessage(getString(R.string.captured_from_share, platform.displayName))
       intent.action = Intent.ACTION_MAIN
       intent.removeExtra(Intent.EXTRA_TEXT)
