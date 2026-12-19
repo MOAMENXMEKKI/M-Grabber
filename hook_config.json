@@ -1,5 +1,5 @@
 {
-  "version": 2,
+  "version": 3,
   "share_labels": [
     "share",
     "مشاركة",
@@ -31,7 +31,7 @@
     "تعليق",
     "بم تفكر"
   ],
-  "button_size_dp": 38,
-  "fallback_right_margin_dp": 104,
+  "button_size_dp": 40,
+  "fallback_right_margin_dp": 108,
   "fallback_top_extra_dp": 8
 }

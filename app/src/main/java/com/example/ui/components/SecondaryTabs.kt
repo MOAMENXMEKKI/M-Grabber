@@ -396,6 +396,8 @@ fun SettingsTabContent(
   updateState: AppUpdateState,
   hookConfigVersion: Int,
   isFacebookInstalled: Boolean,
+  hookStatusActive: Boolean,
+  hookStatusLabel: String,
   videoQuality: VideoQuality,
   onVideoQualityChange: (VideoQuality) -> Unit,
   audioFormat: AudioFormat,
@@ -909,6 +911,25 @@ fun SettingsTabContent(
                 color = if (updateState is AppUpdateState.UpdateAvailable) CoralDeep else ClayInkMuted,
               )
             }
+          }
+
+          Box(
+            modifier =
+              Modifier.fillMaxWidth()
+                .clip(RoundedCornerShape(14.dp))
+                .background(if (hookStatusActive) TealSoftBg else CoralTop.copy(alpha = 0.14f))
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+          ) {
+            Text(
+              text =
+                if (hookStatusActive) {
+                  "● $hookStatusLabel"
+                } else {
+                  "○ $hookStatusLabel"
+                },
+              style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+              color = if (hookStatusActive) TealSoftText else CoralDeep,
+            )
           }
 
           Box(

@@ -38,6 +38,7 @@ import com.example.data.VideoQuality
 import com.example.engine.UrlSupport
 import com.example.engine.YoutubeDlRunner
 import com.example.service.DownloadService
+import com.example.service.HookConfigProvider
 import com.example.ui.GrabberScreen
 import com.example.ui.GrabberTab
 import com.example.ui.theme.ClayBackground
@@ -62,6 +63,8 @@ class MainActivity : ComponentActivity() {
   private var embedSubtitlesEnabled by mutableStateOf(false)
   private var autoCheckUpdatesEnabled by mutableStateOf(true)
   private var isFacebookInstalled by mutableStateOf(false)
+  private var hookStatusActive by mutableStateOf(false)
+  private var hookStatusLabel by mutableStateOf("")
   private var hasCookies by mutableStateOf(false)
   private var cookiesSizeLabel by mutableStateOf("")
   private var isUpdatingEngine by mutableStateOf(false)
@@ -97,6 +100,7 @@ class MainActivity : ComponentActivity() {
     loadPrefsIntoState()
     refreshCookiesState()
     isFacebookInstalled = UpdateManager.isFacebookInstalled(this)
+    refreshHookStatus()
 
     requestNotificationPermissionIfNeeded()
     handleIncomingIntent(intent)
@@ -116,6 +120,7 @@ class MainActivity : ComponentActivity() {
           refreshSavedFiles()
         } else if (activeTab == GrabberTab.SETTINGS) {
           isFacebookInstalled = UpdateManager.isFacebookInstalled(this@MainActivity)
+          refreshHookStatus()
         }
       }
 
@@ -174,6 +179,8 @@ class MainActivity : ComponentActivity() {
           updateState = updateState,
           hookConfigVersion = hookConfigVersion,
           isFacebookInstalled = isFacebookInstalled,
+          hookStatusActive = hookStatusActive,
+          hookStatusLabel = hookStatusLabel,
           hasCookies = hasCookies,
           cookiesSizeLabel = cookiesSizeLabel,
           engineStatus = engineStatus,
@@ -243,7 +250,14 @@ class MainActivity : ComponentActivity() {
     // Sync autoStart in case user toggled it from the Quick Settings tile
     if (::prefs.isInitialized) {
       autoStartEnabled = prefs.autoStartDownload
+      refreshHookStatus()
     }
+  }
+
+  private fun refreshHookStatus() {
+    val (active, label) = HookConfigProvider.readHeartbeatLabel(this)
+    hookStatusActive = active
+    hookStatusLabel = label
   }
 
   override fun onNewIntent(intent: Intent) {

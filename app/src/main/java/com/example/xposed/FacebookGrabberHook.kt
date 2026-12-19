@@ -12,6 +12,7 @@ import android.content.Intent
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.PixelFormat
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.ShapeDrawable
 import android.graphics.drawable.shapes.Shape
@@ -24,9 +25,8 @@ import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
-import android.view.ViewTreeObserver
-import android.view.Window
 import android.view.WindowInsets
+import android.view.WindowManager
 import android.widget.FrameLayout
 import android.widget.ImageButton
 import android.widget.ImageView
@@ -46,32 +46,34 @@ import org.json.JSONObject
 /**
  * Version-independent LSPosed module for Facebook (com.facebook.katana / com.facebook.lite).
  *
- * Hardened for Facebook 590.x + Android 17 (OnePlus OxygenOS):
- * - Hooks Instrumentation.callActivityOnResume/OnPause + Activity.onWindowFocusChanged + Dialog.show/onStart/dismiss
- *   so the Grabber button stays attached to the topmost visible window (including Reels/Video modal dialogs).
- * - Fetches declarative UI anchor rules (labels & offsets only — no executable code) from Grabber's
- *   exported read-only HookConfigProvider so label changes update automatically.
- * - Uses high Z-order + lightweight heartbeat to prevent Litho/Bloks view trees from covering/removing the button.
+ * Uses a TYPE_APPLICATION_PANEL child window bound directly to the Facebook Activity's own
+ * windowToken (NO SYSTEM_ALERT_WINDOW permission needed!). This floats strictly above ALL
+ * Litho/Bloks views, SurfaceView video players, and edge-to-edge overlays inside Facebook,
+ * and falls back to DecorView injection if the window token rejects a panel.
+ *
+ * Also sends a harmless "ping" heartbeat to Grabber's HookConfigProvider so the Grabber
+ * Settings screen shows real live confirmation of whether LSPosed injected into Facebook.
  */
 class FacebookGrabberHook : IXposedHookLoadPackage {
 
   private data class HookConfig(
     val version: Int,
     val shareLabels: List<String>,
-    val anchorLabels: List<String>,
     val copyLabels: List<String>,
-    val topBarExclude: List<String>,
+    val excludeLabels: List<String>,
     val buttonSizeDp: Int,
     val fallbackRightMarginDp: Int,
     val fallbackTopExtraDp: Int,
   )
 
-  private val mainHandler = Handler(Looper.getMainLooper())
-  private val layoutListeners = WeakHashMap<ViewGroup, ViewTreeObserver.OnGlobalLayoutListener>()
-  private val injectedButtons = WeakHashMap<ViewGroup, ImageButton>()
-  private val lastScanTimeMs = WeakHashMap<ViewGroup, Long>()
+  private val mainHandler: Handler by lazy(LazyThreadSafetyMode.NONE) {
+    Handler(Looper.getMainLooper())
+  }
+
+  private val panelButtons = WeakHashMap<Activity, ImageButton>()
+  private val panelParams = WeakHashMap<Activity, WindowManager.LayoutParams>()
+  private val decorFallbackButtons = WeakHashMap<Activity, ImageButton>()
   private val activeDialogs = LinkedHashSet<WeakReference<Dialog>>()
-  private val lastLoggedDecorKey = WeakHashMap<ViewGroup, String>()
 
   @Volatile private var currentActivityRef: WeakReference<Activity>? = null
   @Volatile private var lastCapturedUrl: String? = null
@@ -79,16 +81,19 @@ class FacebookGrabberHook : IXposedHookLoadPackage {
   @Volatile private var awaitingAutoCaptureUntilMs: Long = 0L
   @Volatile private var pendingSheetDismiss = false
   @Volatile private var lastConfigFetchMs: Long = 0L
-  @Volatile private var userDraggedX: Int? = null
-  @Volatile private var userDraggedY: Int? = null
+  @Volatile private var lastPingMs: Long = 0L
+  @Volatile private var hasShownActiveToast = false
+  @Volatile private var userDraggedFromEndPx: Int? = null
+  @Volatile private var userDraggedTopPx: Int? = null
   @Volatile private var activeConfig: HookConfig = DEFAULT_CONFIG
+  @Volatile private var targetPackageName: String = PKG_FACEBOOK
 
   private val watchdogRunnable =
     object : Runnable {
       override fun run() {
         val activity = currentActivityRef?.get()
         if (activity != null && !activity.isFinishing && !activity.isDestroyed) {
-          refreshOverlayOnTopWindow(activity)
+          ensureButtonVisible(activity)
           mainHandler.postDelayed(this, WATCHDOG_INTERVAL_MS)
         }
       }
@@ -96,16 +101,17 @@ class FacebookGrabberHook : IXposedHookLoadPackage {
 
   override fun handleLoadPackage(lpparam: XC_LoadPackage.LoadPackageParam) {
     if (lpparam.packageName != PKG_FACEBOOK && lpparam.packageName != PKG_FACEBOOK_LITE) return
-    // Only attach UI hooks in the main app process, avoiding :fbns / :video / :browser subprocesses
     if (lpparam.processName != lpparam.packageName) {
       XposedBridge.log("$TAG: Skipping subprocess ${lpparam.processName}")
       return
     }
+    targetPackageName = lpparam.packageName
     XposedBridge.log("$TAG: Loaded inside ${lpparam.packageName} (process=${lpparam.processName})")
 
     hookClipboard()
     hookStartActivityIntents()
     hookInstrumentationLifecycle()
+    hookActivityFallbackLifecycle()
     hookActivityWindowFocus()
     hookDialogs()
   }
@@ -205,13 +211,22 @@ class FacebookGrabberHook : IXposedHookLoadPackage {
           }
         },
       )
-    }.onFailure {
-      XposedBridge.log("$TAG: Instrumentation lifecycle hook failed: ${it.message}, falling back to Activity")
-      hookActivityLifecycleFallback()
-    }
+
+      XposedHelpers.findAndHookMethod(
+        Instrumentation::class.java,
+        "callActivityOnDestroy",
+        Activity::class.java,
+        object : XC_MethodHook() {
+          override fun beforeHookedMethod(param: MethodHookParam) {
+            val activity = param.args.getOrNull(0) as? Activity ?: return
+            removeOverlay(activity)
+          }
+        },
+      )
+    }.onFailure { XposedBridge.log("$TAG: Instrumentation hook failed: ${it.message}") }
   }
 
-  private fun hookActivityLifecycleFallback() {
+  private fun hookActivityFallbackLifecycle() {
     runCatching {
       XposedHelpers.findAndHookMethod(
         Activity::class.java,
@@ -233,7 +248,17 @@ class FacebookGrabberHook : IXposedHookLoadPackage {
           }
         },
       )
-    }.onFailure { XposedBridge.log("$TAG: Activity fallback lifecycle hook failed: ${it.message}") }
+      XposedHelpers.findAndHookMethod(
+        Activity::class.java,
+        "onDestroy",
+        object : XC_MethodHook() {
+          override fun beforeHookedMethod(param: MethodHookParam) {
+            val activity = param.thisObject as? Activity ?: return
+            removeOverlay(activity)
+          }
+        },
+      )
+    }.onFailure { XposedBridge.log("$TAG: Activity fallback hook failed: ${it.message}") }
   }
 
   private fun hookActivityWindowFocus() {
@@ -249,7 +274,7 @@ class FacebookGrabberHook : IXposedHookLoadPackage {
             if (hasFocus) {
               currentActivityRef = WeakReference(activity)
               maybeRefreshRemoteConfig(activity)
-              mainHandler.postDelayed({ refreshOverlayOnTopWindow(activity) }, 180L)
+              mainHandler.postDelayed({ ensureButtonVisible(activity) }, 160L)
             }
           }
         },
@@ -262,25 +287,19 @@ class FacebookGrabberHook : IXposedHookLoadPackage {
       object : XC_MethodHook() {
         override fun afterHookedMethod(param: MethodHookParam) {
           val dialog = param.thisObject as? Dialog ?: return
-          registerDialog(dialog)
+          cleanupDeadDialogs()
+          if (activeDialogs.none { it.get() === dialog }) {
+            activeDialogs.add(WeakReference(dialog))
+          }
           val activity = currentActivityRef?.get() ?: return
-          mainHandler.postDelayed({
-            if (isAwaitingCapture()) {
-              scanAllWindowsForCopyLink(activity)
-            }
-            refreshOverlayOnTopWindow(activity)
-          }, 220L)
+          if (isAwaitingCapture()) {
+            mainHandler.postDelayed({ scanAllWindowsForCopyLink(activity) }, 200L)
+          }
         }
       }
 
-    runCatching {
-      XposedHelpers.findAndHookMethod(Dialog::class.java, "onStart", onDialogVisible)
-    }.onFailure { XposedBridge.log("$TAG: Dialog.onStart hook failed: ${it.message}") }
-
-    runCatching {
-      XposedHelpers.findAndHookMethod(Dialog::class.java, "show", onDialogVisible)
-    }.onFailure { XposedBridge.log("$TAG: Dialog.show hook failed: ${it.message}") }
-
+    runCatching { XposedHelpers.findAndHookMethod(Dialog::class.java, "onStart", onDialogVisible) }
+    runCatching { XposedHelpers.findAndHookMethod(Dialog::class.java, "show", onDialogVisible) }
     runCatching {
       XposedHelpers.findAndHookMethod(
         Dialog::class.java,
@@ -288,309 +307,245 @@ class FacebookGrabberHook : IXposedHookLoadPackage {
         object : XC_MethodHook() {
           override fun afterHookedMethod(param: MethodHookParam) {
             val dialog = param.thisObject as? Dialog ?: return
-            unregisterDialog(dialog)
-            currentActivityRef?.get()?.let { activity ->
-              mainHandler.postDelayed({ refreshOverlayOnTopWindow(activity) }, 160L)
+            val iter = activeDialogs.iterator()
+            while (iter.hasNext()) {
+              val d = iter.next().get()
+              if (d == null || d === dialog) iter.remove()
             }
           }
         },
       )
-    }.onFailure { XposedBridge.log("$TAG: Dialog.dismiss hook failed: ${it.message}") }
+    }
   }
 
   private fun onHostActivityResumed(activity: Activity) {
     currentActivityRef = WeakReference(activity)
     maybeRefreshRemoteConfig(activity)
+    sendHeartbeat(activity, "resumed:${activity.javaClass.simpleName}")
     XposedBridge.log("$TAG: Resumed ${activity.javaClass.name}")
-    (activity.window?.decorView as? ViewGroup)?.let { decor -> attachDecorObserver(activity, decor) }
     mainHandler.removeCallbacks(watchdogRunnable)
-    mainHandler.postDelayed({ refreshOverlayOnTopWindow(activity) }, 220L)
+    mainHandler.postDelayed({ ensureButtonVisible(activity) }, 180L)
+    mainHandler.postDelayed({ ensureButtonVisible(activity) }, 700L)
     mainHandler.postDelayed(watchdogRunnable, WATCHDOG_INTERVAL_MS)
   }
 
   private fun onHostActivityPaused(activity: Activity) {
-    (activity.window?.decorView as? ViewGroup)?.let { decor -> detachDecorObserver(decor) }
+    hideOverlay(activity)
     if (currentActivityRef?.get() === activity) {
       mainHandler.removeCallbacks(watchdogRunnable)
     }
   }
 
-  private fun registerDialog(dialog: Dialog) {
-    cleanupDeadDialogs()
-    if (activeDialogs.none { it.get() === dialog }) {
-      activeDialogs.add(WeakReference(dialog))
+  private fun ensureButtonVisible(activity: Activity) {
+    if (activity.isFinishing || activity.isDestroyed) {
+      removeOverlay(activity)
+      return
     }
-    val activity = currentActivityRef?.get()
-    val decor = dialog.window?.decorView as? ViewGroup
-    if (activity != null && decor != null) {
-      attachDecorObserver(activity, decor)
-    }
-  }
-
-  private fun unregisterDialog(dialog: Dialog) {
-    val iter = activeDialogs.iterator()
-    while (iter.hasNext()) {
-      val d = iter.next().get()
-      if (d == null || d === dialog) {
-        (d?.window?.decorView as? ViewGroup)?.let { decor ->
-          detachDecorObserver(decor)
-          injectedButtons.remove(decor)?.let { (it.parent as? ViewGroup)?.removeView(it) }
-        }
-        iter.remove()
-      }
-    }
-  }
-
-  private fun cleanupDeadDialogs() {
-    val iter = activeDialogs.iterator()
-    while (iter.hasNext()) {
-      val d = iter.next().get()
-      if (d == null || !d.isShowing) {
-        iter.remove()
-      }
-    }
-  }
-
-  private fun pickTopWindow(activity: Activity): Window? {
-    cleanupDeadDialogs()
-    val dialogs = activeDialogs.mapNotNull { it.get() }.asReversed()
-    for (dialog in dialogs) {
-      val win = dialog.window ?: continue
-      val decor = win.decorView as? ViewGroup ?: continue
-      if (dialog.isShowing && decor.isShown && decor.width >= 200 && decor.height >= 200) {
-        val attrs = win.attributes
-        // Skip tiny popups/toasts/tooltips that are narrower than 65% of the screen
-        val screenW = activity.resources.displayMetrics.widthPixels
-        if (decor.width >= screenW * 0.65f && attrs != null) {
-          return win
-        }
-      }
-    }
-    return activity.window
-  }
-
-  private fun allCandidateDecors(activity: Activity): List<ViewGroup> {
-    cleanupDeadDialogs()
-    val list = mutableListOf<ViewGroup>()
-    for (dialog in activeDialogs.mapNotNull { it.get() }.asReversed()) {
-      if (dialog.isShowing) {
-        (dialog.window?.decorView as? ViewGroup)?.let { list.add(it) }
-      }
-    }
-    (activity.window?.decorView as? ViewGroup)?.let { list.add(it) }
-    return list
-  }
-
-  private fun attachDecorObserver(activity: Activity, decor: ViewGroup) {
-    if (layoutListeners.containsKey(decor)) return
-
-    val listener =
-      ViewTreeObserver.OnGlobalLayoutListener {
-        val now = SystemClock.uptimeMillis()
-        val last = lastScanTimeMs[decor] ?: 0L
-        if (now - last < SCAN_THROTTLE_MS) return@OnGlobalLayoutListener
-        lastScanTimeMs[decor] = now
-        mainHandler.post { refreshOverlayOnTopWindow(activity) }
-      }
-    layoutListeners[decor] = listener
-    runCatching { decor.viewTreeObserver?.addOnGlobalLayoutListener(listener) }
-  }
-
-  private fun detachDecorObserver(decor: ViewGroup) {
-    val listener = layoutListeners.remove(decor)
-    if (listener != null) {
-      runCatching { decor.viewTreeObserver?.removeOnGlobalLayoutListener(listener) }
-    }
-    lastScanTimeMs.remove(decor)
-  }
-
-  private fun refreshOverlayOnTopWindow(activity: Activity) {
-    if (activity.isFinishing || activity.isDestroyed) return
-
-    if (isAwaitingCapture()) {
-      if (scanAllWindowsForCopyLink(activity)) return
-    }
-
-    val topWindow = pickTopWindow(activity) ?: return
-    val topDecor = topWindow.decorView as? ViewGroup ?: return
-    if (topDecor.width <= 0 || topDecor.height <= 0) {
-      mainHandler.postDelayed({ refreshOverlayOnTopWindow(activity) }, 250L)
+    val decor = activity.window?.decorView as? ViewGroup ?: return
+    val token = decor.windowToken
+    if (token == null) {
+      // Wait for window attachment
+      decor.post { ensureButtonVisible(activity) }
       return
     }
 
-    // Hide duplicate buttons on covered windows so only the active topmost window displays it
-    val iterator = injectedButtons.entries.iterator()
-    while (iterator.hasNext()) {
-      val (decor, btn) = iterator.next()
-      if (decor !== topDecor) {
-        btn.visibility = View.GONE
-      }
+    if (isAwaitingCapture()) {
+      scanAllWindowsForCopyLink(activity)
     }
 
-    attachDecorObserver(activity, topDecor)
-    updateOverlayButton(activity, topDecor)
-  }
-
-  private fun scanAllWindowsForCopyLink(activity: Activity): Boolean {
-    val cfg = activeConfig
-    for (decor in allCandidateDecors(activity)) {
-      val copyNode = findBestMatchingView(decor, cfg.copyLabels, emptyList(), decor.width, decor.height)
-      if (copyNode != null && copyNode.isShown) {
-        XposedBridge.log("$TAG: Found copy-link node: desc='${copyNode.contentDescription}' text='${(copyNode as? TextView)?.text}'")
-        pendingSheetDismiss = true
-        runCatching { clickSelfOrParent(copyNode) }
-        return true
-      }
+    // 1. Preferred path: TYPE_APPLICATION_PANEL child window bound to Facebook Activity's windowToken
+    val panelAdded = attachOrShowPanelButton(activity, decor, token)
+    if (panelAdded) {
+      // Ensure no duplicate fallback view stays on decorView
+      decorFallbackButtons.remove(activity)?.let { (it.parent as? ViewGroup)?.removeView(it) }
+      showActiveToastOnce(activity, "panel")
+      sendHeartbeat(activity, "panel_visible")
+      return
     }
-    return false
+
+    // 2. Fallback path: DecorView direct overlay
+    val decorAdded = attachOrShowDecorButton(activity, decor)
+    if (decorAdded) {
+      showActiveToastOnce(activity, "decor")
+      sendHeartbeat(activity, "decor_visible")
+    }
   }
 
-  private fun updateOverlayButton(activity: Activity, decor: ViewGroup) {
-    if (activity.isFinishing || activity.isDestroyed) return
+  private fun attachOrShowPanelButton(
+    activity: Activity,
+    decor: ViewGroup,
+    token: android.os.IBinder,
+  ): Boolean {
     val cfg = activeConfig
     val dm = activity.resources.displayMetrics
-    val btnSizePx = (cfg.buttonSizeDp * dm.density).toInt().coerceIn((32 * dm.density).toInt(), (52 * dm.density).toInt())
-    val marginPx = (10f * dm.density).toInt()
-    val safeTop = getSafeTopInset(activity, decor) + (cfg.fallbackTopExtraDp * dm.density).toInt()
+    val sizePx = (cfg.buttonSizeDp * dm.density).toInt().coerceIn((36 * dm.density).toInt(), (56 * dm.density).toInt())
+    val defaultX = (cfg.fallbackRightMarginDp * dm.density).toInt()
+    val defaultY = getSafeTopInset(activity, decor) + (cfg.fallbackTopExtraDp * dm.density).toInt()
+    val posX = userDraggedFromEndPx ?: defaultX
+    val posY = userDraggedTopPx ?: defaultY
 
-    val button = ensureButton(activity, decor, btnSizePx) ?: return
-    val lp = button.layoutParams as? FrameLayout.LayoutParams ?: return
-    lp.width = btnSizePx
-    lp.height = btnSizePx
-
-    val draggedX = userDraggedX
-    val draggedY = userDraggedY
-    val anchor =
-      if (draggedX == null || draggedY == null) {
-        findBestMatchingView(decor, cfg.anchorLabels, cfg.topBarExclude, decor.width, decor.height)
-      } else {
-        null
-      }
-
-    if (draggedX != null && draggedY != null) {
-      lp.gravity = Gravity.TOP or Gravity.START
-      lp.leftMargin = draggedX.coerceIn(marginPx, (decor.width - btnSizePx - marginPx).coerceAtLeast(marginPx))
-      lp.topMargin = draggedY.coerceIn(safeTop, (decor.height - btnSizePx - marginPx * 5).coerceAtLeast(safeTop))
-      lp.rightMargin = 0
-    } else if (anchor != null && anchor.isShown && anchor.width > 0 && anchor.height > 0) {
-      val anchorLoc = IntArray(2)
-      val decorLoc = IntArray(2)
-      anchor.getLocationOnScreen(anchorLoc)
-      decor.getLocationOnScreen(decorLoc)
-
-      val relX = anchorLoc[0] - decorLoc[0]
-      val relY = anchorLoc[1] - decorLoc[1]
-      val isOnRightHalf = relX + anchor.width / 2 > decor.width / 2
-
-      val targetX =
-        if (relY > decor.height * 0.35f) {
-          // Reels/Video right-side vertical column: align cleanly above the anchor icon
-          if (isOnRightHalf) relX + (anchor.width - btnSizePx) / 2 else relX + anchor.width + marginPx / 2
-        } else {
-          // Top toolbar: tuck cleanly to the inner side of the anchor icon
-          if (isOnRightHalf) relX - btnSizePx - marginPx / 2 else relX + anchor.width + marginPx / 2
-        }
-
-      val targetY =
-        if (relY > decor.height * 0.35f && isOnRightHalf) {
-          relY - btnSizePx - marginPx / 2
-        } else {
-          relY + (anchor.height - btnSizePx) / 2
-        }
-
-      lp.gravity = Gravity.TOP or Gravity.START
-      lp.leftMargin = targetX.coerceIn(marginPx, (decor.width - btnSizePx - marginPx).coerceAtLeast(marginPx))
-      lp.topMargin = targetY.coerceIn(safeTop, (decor.height - btnSizePx - marginPx * 5).coerceAtLeast(safeTop))
-      lp.rightMargin = 0
-    } else {
-      // Clean fallback matching Facebook 590.x Reels top bar: sits left of Search & '...' icons
-      lp.gravity = Gravity.TOP or Gravity.END
-      lp.rightMargin = (cfg.fallbackRightMarginDp * dm.density).toInt()
-      lp.topMargin = safeTop
-      lp.leftMargin = 0
+    val existing = panelButtons[activity]
+    val existingLp = panelParams[activity]
+    if (existing != null && existingLp != null && existing.isAttachedToWindow) {
+      existingLp.width = sizePx
+      existingLp.height = sizePx
+      existingLp.x = posX.coerceIn(0, (dm.widthPixels - sizePx).coerceAtLeast(0))
+      existingLp.y = posY.coerceIn(0, (dm.heightPixels - sizePx).coerceAtLeast(0))
+      existing.visibility = View.VISIBLE
+      existing.alpha = 1f
+      return runCatching {
+        activity.windowManager.updateViewLayout(existing, existingLp)
+        true
+      }.getOrDefault(false)
     }
 
-    button.layoutParams = lp
-    button.visibility = View.VISIBLE
-    button.alpha = 1f
-    button.elevation = 999f
-    button.translationZ = 999f
-    button.bringToFront()
+    // Clean stale unattached reference
+    if (existing != null) {
+      runCatching { activity.windowManager.removeViewImmediate(existing) }
+      panelButtons.remove(activity)
+      panelParams.remove(activity)
+    }
 
-    val logKey = "${decor.javaClass.simpleName}_${decor.width}x${decor.height}_${anchor != null}_${lp.leftMargin}_${lp.rightMargin}_${lp.topMargin}"
-    if (lastLoggedDecorKey[decor] != logKey) {
-      lastLoggedDecorKey[decor] = logKey
-      val anchorDesc = anchor?.contentDescription?.toString()?.take(32) ?: "none(fallback)"
-      XposedBridge.log(
-        "$TAG: Button visible on ${activity.javaClass.simpleName}/${decor.javaClass.simpleName} " +
-          "(${decor.width}x${decor.height}) anchor='$anchorDesc' pos=(L=${lp.leftMargin},R=${lp.rightMargin},T=${lp.topMargin})",
+    val btn = createGrabberButton(activity)
+    val lp =
+      WindowManager.LayoutParams(
+        sizePx,
+        sizePx,
+        WindowManager.LayoutParams.TYPE_APPLICATION_PANEL,
+        WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+          WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+          WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+          WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+        PixelFormat.TRANSLUCENT,
+      ).apply {
+        this.token = token
+        gravity = Gravity.TOP or Gravity.END
+        x = posX.coerceIn(0, (dm.widthPixels - sizePx).coerceAtLeast(0))
+        y = posY.coerceIn(0, (dm.heightPixels - sizePx).coerceAtLeast(0))
+        title = "GrabberActionBtn"
+      }
+
+    attachPanelTouchAndClick(btn, activity, lp, dm.widthPixels, dm.heightPixels)
+
+    return runCatching {
+      activity.windowManager.addView(btn, lp)
+      panelButtons[activity] = btn
+      panelParams[activity] = lp
+      XposedBridge.log("$TAG: Panel button ADDED on ${activity.javaClass.simpleName} at end=${lp.x}, top=${lp.y}")
+      true
+    }.onFailure { err ->
+      XposedBridge.log("$TAG: Panel addView failed (${err.javaClass.simpleName}: ${err.message})")
+    }.getOrDefault(false)
+  }
+
+  private fun attachOrShowDecorButton(activity: Activity, decor: ViewGroup): Boolean {
+    val cfg = activeConfig
+    val dm = activity.resources.displayMetrics
+    val sizePx = (cfg.buttonSizeDp * dm.density).toInt().coerceIn((36 * dm.density).toInt(), (56 * dm.density).toInt())
+    val defaultX = (cfg.fallbackRightMarginDp * dm.density).toInt()
+    val defaultY = getSafeTopInset(activity, decor) + (cfg.fallbackTopExtraDp * dm.density).toInt()
+    val posX = userDraggedFromEndPx ?: defaultX
+    val posY = userDraggedTopPx ?: defaultY
+
+    val btn =
+      decorFallbackButtons[activity]?.takeIf { it.parent === decor }
+        ?: createGrabberButton(activity).also { created ->
+          val lp = FrameLayout.LayoutParams(sizePx, sizePx)
+          runCatching {
+            decor.addView(created, lp)
+            decorFallbackButtons[activity] = created
+          }.onFailure { err ->
+            XposedBridge.log("$TAG: Decor fallback addView failed: ${err.message}")
+            return false
+          }
+          created.setOnClickListener { onGrabberButtonClicked(activity) }
+          created.setOnLongClickListener {
+            userDraggedFromEndPx = null
+            userDraggedTopPx = null
+            ensureButtonVisible(activity)
+            Toast.makeText(activity, "تم إعادة الزر لمكانه التلقائي", Toast.LENGTH_SHORT).show()
+            true
+          }
+        }
+
+    val lp = btn.layoutParams as? FrameLayout.LayoutParams ?: return false
+    lp.width = sizePx
+    lp.height = sizePx
+    lp.gravity = Gravity.TOP or Gravity.END
+    lp.rightMargin = posX.coerceIn(0, (decor.width - sizePx).coerceAtLeast(0))
+    lp.topMargin = posY.coerceIn(0, (decor.height - sizePx).coerceAtLeast(0))
+    btn.layoutParams = lp
+    btn.visibility = View.VISIBLE
+    btn.alpha = 1f
+    btn.elevation = 999f
+    btn.translationZ = 999f
+    btn.bringToFront()
+    return true
+  }
+
+  private fun hideOverlay(activity: Activity) {
+    panelButtons[activity]?.visibility = View.GONE
+    decorFallbackButtons[activity]?.visibility = View.GONE
+  }
+
+  private fun removeOverlay(activity: Activity) {
+    panelButtons.remove(activity)?.let { btn ->
+      runCatching { activity.windowManager.removeViewImmediate(btn) }
+    }
+    panelParams.remove(activity)
+    decorFallbackButtons.remove(activity)?.let { btn ->
+      runCatching { (btn.parent as? ViewGroup)?.removeView(btn) }
+    }
+  }
+
+  private fun createGrabberButton(activity: Activity): ImageButton {
+    val dm = activity.resources.displayMetrics
+    return ImageButton(activity).apply {
+      tag = BUTTON_TAG
+      contentDescription = "تحميل عبر Grabber"
+      scaleType = ImageView.ScaleType.CENTER_INSIDE
+      elevation = 12f * dm.density
+      isClickable = true
+      isFocusable = false
+      background =
+        GradientDrawable(
+          GradientDrawable.Orientation.TL_BR,
+          intArrayOf(Color.parseColor("#FF8D62"), Color.parseColor("#11A99B")),
+        ).apply {
+          shape = GradientDrawable.OVAL
+          setStroke((2f * dm.density).toInt(), Color.WHITE)
+        }
+      setImageDrawable(createDownloadArrowDrawable())
+      setPadding(
+        (9f * dm.density).toInt(),
+        (9f * dm.density).toInt(),
+        (9f * dm.density).toInt(),
+        (9f * dm.density).toInt(),
       )
     }
   }
 
-  private fun ensureButton(activity: Activity, decor: ViewGroup, sizePx: Int): ImageButton? {
-    injectedButtons[decor]?.let { existing ->
-      if (existing.parent === decor) return existing
-      (existing.parent as? ViewGroup)?.removeView(existing)
-    }
-
-    val dm = activity.resources.displayMetrics
-    val btn =
-      ImageButton(activity).apply {
-        tag = BUTTON_TAG
-        contentDescription = "تحميل عبر Grabber"
-        scaleType = ImageView.ScaleType.CENTER_INSIDE
-        elevation = 999f
-        translationZ = 999f
-        isClickable = true
-        isFocusable = true
-        background =
-          GradientDrawable(
-            GradientDrawable.Orientation.TL_BR,
-            intArrayOf(Color.parseColor("#FF8D62"), Color.parseColor("#11A99B")),
-          ).apply {
-            shape = GradientDrawable.OVAL
-            setStroke((1.8f * dm.density).toInt(), Color.argb(230, 255, 255, 255))
-          }
-        setImageDrawable(createDownloadArrowDrawable())
-        setPadding(
-          (9f * dm.density).toInt(),
-          (9f * dm.density).toInt(),
-          (9f * dm.density).toInt(),
-          (9f * dm.density).toInt(),
-        )
-        attachDragAndClick(this, activity, decor)
-      }
-
-    return runCatching {
-      val lp = FrameLayout.LayoutParams(sizePx, sizePx)
-      decor.addView(btn, lp)
-      injectedButtons[decor] = btn
-      btn
-    }.onFailure { err ->
-      XposedBridge.log("$TAG: Failed to addView to ${decor.javaClass.name}: ${err.message}")
-    }.getOrNull()
-  }
-
-  private fun attachDragAndClick(btn: ImageButton, activity: Activity, decor: ViewGroup) {
+  private fun attachPanelTouchAndClick(
+    btn: ImageButton,
+    activity: Activity,
+    lp: WindowManager.LayoutParams,
+    screenW: Int,
+    screenH: Int,
+  ) {
     var downRawX = 0f
     var downRawY = 0f
-    var startLeft = 0
-    var startTop = 0
+    var startX = 0
+    var startY = 0
     var dragging = false
-    val touchSlop = (12f * activity.resources.displayMetrics.density)
+    val touchSlop = 12f * activity.resources.displayMetrics.density
 
-    btn.setOnTouchListener { v, event ->
+    btn.setOnTouchListener { _, event ->
       when (event.actionMasked) {
         MotionEvent.ACTION_DOWN -> {
           downRawX = event.rawX
           downRawY = event.rawY
-          val loc = IntArray(2)
-          val decorLoc = IntArray(2)
-          v.getLocationOnScreen(loc)
-          decor.getLocationOnScreen(decorLoc)
-          startLeft = loc[0] - decorLoc[0]
-          startTop = loc[1] - decorLoc[1]
+          startX = lp.x
+          startY = lp.y
           dragging = false
           false
         }
@@ -601,18 +556,14 @@ class FacebookGrabberHook : IXposedHookLoadPackage {
             dragging = true
           }
           if (dragging) {
-            val newX = (startLeft + dx).toInt()
-            val newY = (startTop + dy).toInt()
-            userDraggedX = newX
-            userDraggedY = newY
-            val lp = v.layoutParams as? FrameLayout.LayoutParams
-            if (lp != null) {
-              lp.gravity = Gravity.TOP or Gravity.START
-              lp.leftMargin = newX.coerceIn(0, (decor.width - v.width).coerceAtLeast(0))
-              lp.topMargin = newY.coerceIn(0, (decor.height - v.height).coerceAtLeast(0))
-              lp.rightMargin = 0
-              v.layoutParams = lp
-            }
+            // gravity = TOP | END, so dragging left increases x offset from right edge
+            val newEnd = (startX - dx).toInt().coerceIn(0, (screenW - lp.width).coerceAtLeast(0))
+            val newTop = (startY + dy).toInt().coerceIn(0, (screenH - lp.height).coerceAtLeast(0))
+            lp.x = newEnd
+            lp.y = newTop
+            userDraggedFromEndPx = newEnd
+            userDraggedTopPx = newTop
+            runCatching { activity.windowManager.updateViewLayout(btn, lp) }
             true
           } else {
             false
@@ -632,12 +583,23 @@ class FacebookGrabberHook : IXposedHookLoadPackage {
 
     btn.setOnClickListener { onGrabberButtonClicked(activity) }
     btn.setOnLongClickListener {
-      // Long-press resets position back to automatic smart docking
-      userDraggedX = null
-      userDraggedY = null
-      refreshOverlayOnTopWindow(activity)
-      Toast.makeText(activity, "تم إعادة الزر لموقعه التلقائي", Toast.LENGTH_SHORT).show()
+      userDraggedFromEndPx = null
+      userDraggedTopPx = null
+      ensureButtonVisible(activity)
+      Toast.makeText(activity, "تم إعادة الزر لمكانه التلقائي", Toast.LENGTH_SHORT).show()
       true
+    }
+  }
+
+  private fun showActiveToastOnce(activity: Activity, mode: String) {
+    if (hasShownActiveToast) return
+    hasShownActiveToast = true
+    runCatching {
+      Toast.makeText(
+        activity,
+        "✓ زر Grabber جاهز داخل فيسبوك ($mode)",
+        Toast.LENGTH_SHORT,
+      ).show()
     }
   }
 
@@ -649,9 +611,9 @@ class FacebookGrabberHook : IXposedHookLoadPackage {
       return
     }
 
-    // 2. Look across all visible windows (Activity + Dialogs) for the Share button
+    // 2. Otherwise trigger the visible Share button across Activity + Dialog windows
     for (decor in allCandidateDecors(activity)) {
-      val shareAnchor = findBestMatchingView(decor, cfg.shareLabels, cfg.topBarExclude, decor.width, decor.height)
+      val shareAnchor = findBestMatchingView(decor, cfg.shareLabels, cfg.excludeLabels, decor.width, decor.height)
       if (shareAnchor != null && shareAnchor.isShown) {
         XposedBridge.log("$TAG: Clicking share anchor desc='${shareAnchor.contentDescription}'")
         awaitingAutoCaptureUntilMs = SystemClock.uptimeMillis() + CAPTURE_WINDOW_MS
@@ -659,15 +621,15 @@ class FacebookGrabberHook : IXposedHookLoadPackage {
         clickSelfOrParent(shareAnchor)
         mainHandler.postDelayed({
           if (isAwaitingCapture()) scanAllWindowsForCopyLink(activity)
-        }, 460L)
+        }, 420L)
         mainHandler.postDelayed({
           if (isAwaitingCapture()) scanAllWindowsForCopyLink(activity)
-        }, 950L)
+        }, 900L)
         return
       }
     }
 
-    // 3. Fallback: recent captured link
+    // 3. Fallback: dispatch recently captured link
     val cached = lastCapturedUrl
     val isFresh = SystemClock.uptimeMillis() - lastCapturedAtMs <= RECENT_URL_TTL_MS
     if (cached != null && isFresh) {
@@ -680,6 +642,39 @@ class FacebookGrabberHook : IXposedHookLoadPackage {
       "اضغط (مشاركة ← نسخ الرابط) ليبدأ Grabber التحميل فوراً",
       Toast.LENGTH_SHORT,
     ).show()
+  }
+
+  private fun scanAllWindowsForCopyLink(activity: Activity): Boolean {
+    val cfg = activeConfig
+    for (decor in allCandidateDecors(activity)) {
+      val copyNode = findBestMatchingView(decor, cfg.copyLabels, emptyList(), decor.width, decor.height)
+      if (copyNode != null && copyNode.isShown) {
+        pendingSheetDismiss = true
+        runCatching { clickSelfOrParent(copyNode) }
+        return true
+      }
+    }
+    return false
+  }
+
+  private fun allCandidateDecors(activity: Activity): List<ViewGroup> {
+    cleanupDeadDialogs()
+    val list = mutableListOf<ViewGroup>()
+    for (dialog in activeDialogs.mapNotNull { it.get() }.asReversed()) {
+      if (dialog.isShowing) {
+        (dialog.window?.decorView as? ViewGroup)?.let { list.add(it) }
+      }
+    }
+    (activity.window?.decorView as? ViewGroup)?.let { list.add(it) }
+    return list
+  }
+
+  private fun cleanupDeadDialogs() {
+    val iter = activeDialogs.iterator()
+    while (iter.hasNext()) {
+      val d = iter.next().get()
+      if (d == null || !d.isShowing) iter.remove()
+    }
   }
 
   private fun dismissTopDialogOrBack(activity: Activity) {
@@ -726,6 +721,21 @@ class FacebookGrabberHook : IXposedHookLoadPackage {
     }
   }
 
+  private fun sendHeartbeat(context: Context, status: String) {
+    val now = SystemClock.uptimeMillis()
+    if (now - lastPingMs < 20_000L && lastPingMs != 0L) return
+    lastPingMs = now
+    runCatching {
+      val extras = Bundle().apply { putString("status", status.take(80)) }
+      context.contentResolver.call(
+        Uri.parse("content://$CONFIG_PROVIDER_AUTHORITY"),
+        "ping",
+        targetPackageName,
+        extras,
+      )
+    }
+  }
+
   private fun maybeRefreshRemoteConfig(context: Context) {
     val now = SystemClock.uptimeMillis()
     if (now - lastConfigFetchMs < CONFIG_REFRESH_TTL_MS && lastConfigFetchMs != 0L) return
@@ -744,10 +754,9 @@ class FacebookGrabberHook : IXposedHookLoadPackage {
         if (it.moveToFirst()) {
           val jsonStr = it.getString(0)
           if (!jsonStr.isNullOrBlank()) {
-            val parsed = parseConfig(jsonStr)
-            if (parsed != null) {
+            parseConfig(jsonStr)?.let { parsed ->
               activeConfig = parsed
-              XposedBridge.log("$TAG: Loaded declarative hook config v${parsed.version} from Grabber")
+              XposedBridge.log("$TAG: Loaded declarative hook config v${parsed.version}")
             }
           }
         }
@@ -772,11 +781,10 @@ class FacebookGrabberHook : IXposedHookLoadPackage {
       HookConfig(
         version = obj.optInt("version", DEFAULT_CONFIG.version),
         shareLabels = readList("share_labels", DEFAULT_CONFIG.shareLabels),
-        anchorLabels = readList("anchor_labels", DEFAULT_CONFIG.anchorLabels),
         copyLabels = readList("copy_labels", DEFAULT_CONFIG.copyLabels),
-        topBarExclude = readList("exclude_labels", DEFAULT_CONFIG.topBarExclude),
-        buttonSizeDp = obj.optInt("button_size_dp", DEFAULT_CONFIG.buttonSizeDp).coerceIn(32, 52),
-        fallbackRightMarginDp = obj.optInt("fallback_right_margin_dp", DEFAULT_CONFIG.fallbackRightMarginDp).coerceIn(40, 180),
+        excludeLabels = readList("exclude_labels", DEFAULT_CONFIG.excludeLabels),
+        buttonSizeDp = obj.optInt("button_size_dp", DEFAULT_CONFIG.buttonSizeDp).coerceIn(36, 54),
+        fallbackRightMarginDp = obj.optInt("fallback_right_margin_dp", DEFAULT_CONFIG.fallbackRightMarginDp).coerceIn(48, 180),
         fallbackTopExtraDp = obj.optInt("fallback_top_extra_dp", DEFAULT_CONFIG.fallbackTopExtraDp).coerceIn(0, 64),
       )
     }.getOrNull()
@@ -830,7 +838,6 @@ class FacebookGrabberHook : IXposedHookLoadPackage {
       val text = (node as? TextView)?.text?.toString()?.trim()?.lowercase().orEmpty()
       val label = if (desc.isNotEmpty()) desc else text
 
-      // Guard against matching giant Litho/React row containers
       val reasonableSize =
         (node.width <= 0 || node.width <= decorW * 0.55f) &&
           (node.height <= 0 || node.height <= decorH * 0.25f)
@@ -926,7 +933,6 @@ class FacebookGrabberHook : IXposedHookLoadPackage {
     private const val ACTION_HOOK_DOWNLOAD = "com.aistudio.grabber.ACTION_HOOK_DOWNLOAD"
     private const val EXTRA_URL = "extra_url"
     private const val BUTTON_TAG = "grabber_lsposed_download_btn"
-    private const val SCAN_THROTTLE_MS = 320L
     private const val WATCHDOG_INTERVAL_MS = 1200L
     private const val CAPTURE_WINDOW_MS = 3000L
     private const val RECENT_URL_TTL_MS = 45_000L
@@ -936,21 +942,10 @@ class FacebookGrabberHook : IXposedHookLoadPackage {
 
     private val DEFAULT_CONFIG =
       HookConfig(
-        version = 2,
+        version = 3,
         shareLabels = listOf("share", "مشاركة", "إرسال", "send"),
-        anchorLabels =
-          listOf(
-            "share",
-            "more options",
-            "more",
-            "search",
-            "مشاركة",
-            "خيارات إضافية",
-            "المزيد",
-            "بحث",
-          ),
         copyLabels = listOf("copy link", "نسخ الرابط", "copy url", "نسخ عنوان url", "copy"),
-        topBarExclude =
+        excludeLabels =
           listOf(
             "add a comment",
             "write a comment",
@@ -959,8 +954,8 @@ class FacebookGrabberHook : IXposedHookLoadPackage {
             "تعليق",
             "بم تفكر",
           ),
-        buttonSizeDp = 38,
-        fallbackRightMarginDp = 104,
+        buttonSizeDp = 40,
+        fallbackRightMarginDp = 108,
         fallbackTopExtraDp = 8,
       )
   }

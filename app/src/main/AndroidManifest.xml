@@ -82,8 +82,7 @@
         <provider
             android:name=".service.HookConfigProvider"
             android:authorities="com.aistudio.grabber.xkmqzp.hookconfig"
-            android:exported="true"
-            android:readPermission="android.permission.INTERNET" />
+            android:exported="true" />
     </application>
 
 </manifest>
