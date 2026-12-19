@@ -844,6 +844,32 @@ fun SettingsTabContent(
         }
       }
     }
+
+    // LSPosed Facebook module setup card
+    item {
+      Box(
+        modifier = Modifier.fillMaxWidth().claySurface(cornerRadius = 24.dp, elevation = 6.dp).padding(16.dp),
+      ) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+          Text(
+            text = "إضافة LSPosed داخل فيسبوك",
+            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+            color = ClayInk,
+          )
+          Text(
+            text = "يحتوي تطبيق Grabber على وحدة LSPosed مدمجة تضيف زر تحميل داخل شريط فيسبوك (المنشورات والفيديو وReels) دون الاعتماد على أسماء كلاسات مشوّشة.",
+            style = MaterialTheme.typography.bodySmall,
+            color = ClayInkMuted,
+          )
+          ClayDashedDivider(modifier = Modifier.padding(vertical = 2.dp))
+          Text(
+            text = "1. افتح LSPosed Manager وفعّل وحدة Grabber\n2. حدّد فيسبوك (Facebook / Facebook Lite) ضمن النطاق\n3. أوقف فيسبوك إجبارياً وأعد فتحه ليظهر الزر داخل الشريط",
+            style = MaterialTheme.typography.bodySmall,
+            color = ClayInk,
+          )
+        }
+      }
+    }
   }
 }
 

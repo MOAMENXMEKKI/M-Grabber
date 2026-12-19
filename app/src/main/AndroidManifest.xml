@@ -20,6 +20,19 @@
         android:supportsRtl="true"
         android:theme="@style/Theme.Grabber">
 
+        <meta-data
+            android:name="xposedmodule"
+            android:value="true" />
+        <meta-data
+            android:name="xposeddescription"
+            android:value="إضافة زر تحميل Grabber داخل شريط فيسبوك (الفيديو، Reels، المنشورات، الصور) عبر LSPosed." />
+        <meta-data
+            android:name="xposedminversion"
+            android:value="82" />
+        <meta-data
+            android:name="xposedscope"
+            android:resource="@array/xposed_scope" />
+
         <activity
             android:name=".MainActivity"
             android:exported="true"
@@ -52,6 +65,14 @@
                 <action android:name="android.service.quicksettings.action.QS_TILE" />
             </intent-filter>
         </service>
+
+        <receiver
+            android:name=".service.GrabberBridgeReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="com.aistudio.grabber.ACTION_HOOK_DOWNLOAD" />
+            </intent-filter>
+        </receiver>
     </application>
 
 </manifest>
