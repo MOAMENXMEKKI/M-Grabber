@@ -1025,7 +1025,7 @@ fun SettingsTabContent(
 
           ClayDashedDivider(modifier = Modifier.padding(vertical = 2.dp))
           Text(
-            text = "1. افتح LSPosed Manager وفعّل وحدة Grabber\n2. حدّد فيسبوك (Facebook / Facebook Lite) ضمن النطاق\n3. أوقف فيسبوك إجبارياً وأعد فتحه — تظهر أيقونة «تحميل» البيضاء بنفس شكل أيقونات فيسبوك أسفل زر الحفظ (Save)، والضغط عليها يفتح قائمة اختيار الجودة والصيغة",
+            text = "1. افتح LSPosed Manager وفعّل وحدة Grabber\n2. حدّد فيسبوك (Facebook / Facebook Lite) ضمن النطاق\n3. أوقف فيسبوك إجبارياً وأعد فتحه — يظهر زر أيقونة التحميل البيضاء أسفل زر الحفظ (Save)، ويحفظ الفيديو مباشرة في الخلفية بالصيغة التي تختارها دون مغادرة فيسبوك",
             style = MaterialTheme.typography.bodySmall,
             color = ClayInk,
           )

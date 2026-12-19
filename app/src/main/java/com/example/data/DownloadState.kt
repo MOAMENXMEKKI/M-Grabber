@@ -50,6 +50,9 @@ object DownloadState {
     _engineStatus.value = status
   }
 
+  private fun normalizeUrlKey(url: String): String =
+    url.trim().substringBefore('#').trimEnd('/').lowercase()
+
   fun enqueue(
     url: String,
     mode: DownloadMode,
@@ -57,7 +60,21 @@ object DownloadState {
     audioFormat: AudioFormat = AudioFormat.BEST,
     downloadPlaylist: Boolean = false,
     embedSubtitles: Boolean = false,
+    allowDuplicate: Boolean = false,
   ): DownloadItem {
+    val normKey = normalizeUrlKey(url)
+    val now = System.currentTimeMillis()
+    if (!allowDuplicate) {
+      val existing =
+        _items.value.firstOrNull { item ->
+          normalizeUrlKey(item.url) == normKey &&
+            (item.status == DownloadStatus.QUEUED ||
+              item.status == DownloadStatus.RUNNING ||
+              now - item.createdAt < 10_000L)
+        }
+      if (existing != null) return existing
+    }
+
     val platform = UrlSupport.detectPlatform(url)
     val effectiveMode =
       if (mode == DownloadMode.AUTO && UrlSupport.isYouTubeMusic(url)) {

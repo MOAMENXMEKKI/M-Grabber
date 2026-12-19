@@ -193,10 +193,23 @@ class FacebookGrabberHook : IXposedHookLoadPackage {
     awaitingAutoCaptureUntilMs = 0L
     pendingChoice = null
     val activity = currentActivityRef?.get() ?: return
+    clearClipboardIfMatching(activity, url)
     dispatchToGrabber(activity, url, choice)
     if (pendingSheetDismiss) {
       pendingSheetDismiss = false
       mainHandler.postDelayed({ dismissTopDialogOrBack(activity) }, 90L)
+    }
+  }
+
+  private fun clearClipboardIfMatching(context: Context, url: String) {
+    runCatching {
+      val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return
+      val current = cm.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.text?.toString()
+      if (current != null && current.contains(url)) {
+        runCatching { cm.clearPrimaryClip() }.onFailure {
+          cm.setPrimaryClip(ClipData.newPlainText("", ""))
+        }
+      }
     }
   }
 
@@ -487,8 +500,8 @@ class FacebookGrabberHook : IXposedHookLoadPackage {
     }
 
     val dm = activity.resources.displayMetrics
-    val btnW = (50f * dm.density).toInt()
-    val btnH = (52f * dm.density).toInt()
+    val btnW = (48f * dm.density).toInt()
+    val btnH = (48f * dm.density).toInt()
     val slot = computeTargetSlot(activity, decor, btnW, btnH)
 
     val panelAdded = attachOrShowPanelButton(activity, token, btnW, btnH, slot)
@@ -607,16 +620,14 @@ class FacebookGrabberHook : IXposedHookLoadPackage {
   }
 
   /**
-   * Builds a pure Facebook-native Reels action item: crisp flat white outlined download arrow
-   * with subtle dark shadow + small white label underneath. Zero background circle, zero colored tint.
+   * Builds a pure Facebook-native icon-only Reels action button: crisp flat white outlined
+   * download arrow with subtle dark shadow (no text label, no background circle, no colored tint).
    */
   private fun createNativeFacebookActionButton(activity: Activity): View {
     val dm = activity.resources.displayMetrics
-    val iconSize = (28f * dm.density).toInt()
-    return LinearLayout(activity).apply {
+    val iconSize = (30f * dm.density).toInt()
+    return FrameLayout(activity).apply {
       tag = BUTTON_TAG
-      orientation = LinearLayout.VERTICAL
-      gravity = Gravity.CENTER
       isClickable = true
       isFocusable = false
       background = null
@@ -626,25 +637,9 @@ class FacebookGrabberHook : IXposedHookLoadPackage {
         ImageView(activity).apply {
           scaleType = ImageView.ScaleType.FIT_CENTER
           setImageDrawable(createWhiteOutlinedDownloadDrawable(dm.density))
-          layoutParams = LinearLayout.LayoutParams(iconSize, iconSize)
-        },
-      )
-
-      addView(
-        TextView(activity).apply {
-          text = activeConfig.buttonLabel
-          setTextColor(Color.WHITE)
-          textSize = 11.5f
-          typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-          gravity = Gravity.CENTER
-          setShadowLayer(4f * dm.density, 0f, 1.2f * dm.density, Color.argb(190, 0, 0, 0))
-          includeFontPadding = false
           layoutParams =
-            LinearLayout.LayoutParams(
-              LinearLayout.LayoutParams.WRAP_CONTENT,
-              LinearLayout.LayoutParams.WRAP_CONTENT,
-            ).apply {
-              topMargin = (2f * dm.density).toInt()
+            FrameLayout.LayoutParams(iconSize, iconSize).apply {
+              gravity = Gravity.CENTER
             }
         },
       )
@@ -967,48 +962,35 @@ class FacebookGrabberHook : IXposedHookLoadPackage {
 
   private fun dispatchToGrabber(context: Context, url: String, choice: DownloadChoice) {
     val now = SystemClock.uptimeMillis()
-    val dedupKey = "$url|${choice.mode}|${choice.videoQuality}|${choice.audioFormat}"
-    if (dedupKey == lastDispatchedKey && now - lastDispatchedAtMs < 2500L) {
+    val dedupKey = normalizeDedupKey(url)
+    if (dedupKey == lastDispatchedKey && now - lastDispatchedAtMs < 5000L) {
       return
     }
     lastDispatchedKey = dedupKey
     lastDispatchedAtMs = now
 
     mainHandler.post {
-      val sent =
-        runCatching {
-          val broadcast =
-            Intent(ACTION_HOOK_DOWNLOAD).apply {
-              component = ComponentName(GRABBER_PACKAGE, GRABBER_RECEIVER_CLASS)
-              setPackage(GRABBER_PACKAGE)
-              addFlags(Intent.FLAG_INCLUDE_STOPPED_PACKAGES or Intent.FLAG_RECEIVER_FOREGROUND)
-              putExtra(EXTRA_URL, url)
-              putExtra(EXTRA_MODE, choice.mode)
-              putExtra(EXTRA_QUALITY, choice.videoQuality)
-              putExtra(EXTRA_AUDIO_FORMAT, choice.audioFormat)
-            }
-          context.sendBroadcast(broadcast)
-          Toast.makeText(context, "جاري تحميل (${choice.labelAr}) عبر Grabber…", Toast.LENGTH_SHORT).show()
-          true
-        }.getOrDefault(false)
-
-      if (!sent) {
-        runCatching {
-          val shareFallback =
-            Intent(Intent.ACTION_SEND).apply {
-              type = "text/plain"
-              setPackage(GRABBER_PACKAGE)
-              putExtra(Intent.EXTRA_TEXT, url)
-              putExtra(EXTRA_MODE, choice.mode)
-              putExtra(EXTRA_QUALITY, choice.videoQuality)
-              putExtra(EXTRA_AUDIO_FORMAT, choice.audioFormat)
-              addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_INCLUDE_STOPPED_PACKAGES)
-            }
-          context.startActivity(shareFallback)
-        }
+      runCatching {
+        val broadcast =
+          Intent(ACTION_HOOK_DOWNLOAD).apply {
+            component = ComponentName(GRABBER_PACKAGE, GRABBER_RECEIVER_CLASS)
+            setPackage(GRABBER_PACKAGE)
+            addFlags(Intent.FLAG_INCLUDE_STOPPED_PACKAGES or Intent.FLAG_RECEIVER_FOREGROUND)
+            putExtra(EXTRA_URL, url)
+            putExtra(EXTRA_MODE, choice.mode)
+            putExtra(EXTRA_QUALITY, choice.videoQuality)
+            putExtra(EXTRA_AUDIO_FORMAT, choice.audioFormat)
+          }
+        context.sendBroadcast(broadcast)
+        Toast.makeText(context, "بدأ تحميل (${choice.labelAr}) في الخلفية", Toast.LENGTH_SHORT).show()
+      }.onFailure { err ->
+        XposedBridge.log("$TAG: Broadcast dispatch failed: ${err.message}")
       }
     }
   }
+
+  private fun normalizeDedupKey(url: String): String =
+    url.trim().substringBefore('#').trimEnd('/').lowercase()
 
   private fun hideOverlay(activity: Activity) {
     panelButtons[activity]?.visibility = View.GONE
