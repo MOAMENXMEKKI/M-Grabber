@@ -78,6 +78,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
+import com.example.data.AppUpdateState
 import com.example.data.AudioFormat
 import com.example.data.DownloadItem
 import com.example.data.DownloadMode
@@ -148,6 +149,11 @@ fun GrabberScreen(
   onDownloadPlaylistChange: (Boolean) -> Unit,
   embedSubtitlesEnabled: Boolean,
   onEmbedSubtitlesChange: (Boolean) -> Unit,
+  autoCheckUpdatesEnabled: Boolean,
+  onAutoCheckUpdatesChange: (Boolean) -> Unit,
+  updateState: AppUpdateState,
+  hookConfigVersion: Int,
+  isFacebookInstalled: Boolean,
   hasCookies: Boolean,
   cookiesSizeLabel: String,
   engineStatus: EngineStatus,
@@ -160,6 +166,8 @@ fun GrabberScreen(
   onDownloadClick: () -> Unit,
   onPlatformHintClick: (String) -> Unit,
   onUpdateEngineClick: () -> Unit,
+  onCheckAppUpdateClick: () -> Unit,
+  onInstallUpdateClick: (AppUpdateState.UpdateAvailable) -> Unit,
   onImportCookiesClick: () -> Unit,
   onDeleteCookiesClick: () -> Unit,
   onRefreshFiles: () -> Unit,
@@ -228,6 +236,7 @@ fun GrabberScreen(
                 wifiOnlyEnabled = wifiOnlyEnabled,
                 onWifiOnlyChange = onWifiOnlyChange,
                 engineStatus = engineStatus,
+                hasAppUpdate = updateState is AppUpdateState.UpdateAvailable,
                 downloads = downloads,
                 activeCount = activeCount,
                 onPasteClick = onPasteClick,
@@ -242,12 +251,14 @@ fun GrabberScreen(
                 onShareItem = onShareItem,
                 onBellClick = {
                   val msg =
-                    when (engineStatus) {
-                      EngineStatus.Initializing -> "جاري تهيئة yt-dlp و FFmpeg…"
-                      EngineStatus.Updating -> "جاري تحديث yt-dlp…"
-                      EngineStatus.Ready -> "المحرك جاهز للاستخدام بأعلى جودة"
-                      EngineStatus.Updated -> "yt-dlp محدّث إلى أحدث إصدار"
-                      is EngineStatus.FallbackOnly -> "يعمل الآن بالوضع الاحتياطي"
+                    when {
+                      updateState is AppUpdateState.UpdateAvailable ->
+                        "يتوفر تحديث جديد (${updateState.latestVersion}) — افتح الإعدادات للتنزيل"
+                      engineStatus is EngineStatus.Initializing -> "جاري تهيئة yt-dlp و FFmpeg…"
+                      engineStatus is EngineStatus.Updating -> "جاري تحديث yt-dlp…"
+                      engineStatus is EngineStatus.Ready -> "المحرك جاهز للاستخدام بأعلى جودة"
+                      engineStatus is EngineStatus.Updated -> "yt-dlp محدّث إلى أحدث إصدار"
+                      else -> "يعمل الآن بالوضع الاحتياطي"
                     }
                   onShowStatusMessage(msg)
                 },
@@ -286,6 +297,11 @@ fun GrabberScreen(
                 onDownloadPlaylistChange = onDownloadPlaylistChange,
                 embedSubtitlesEnabled = embedSubtitlesEnabled,
                 onEmbedSubtitlesChange = onEmbedSubtitlesChange,
+                autoCheckUpdatesEnabled = autoCheckUpdatesEnabled,
+                onAutoCheckUpdatesChange = onAutoCheckUpdatesChange,
+                updateState = updateState,
+                hookConfigVersion = hookConfigVersion,
+                isFacebookInstalled = isFacebookInstalled,
                 videoQuality = videoQuality,
                 onVideoQualityChange = onVideoQualityChange,
                 audioFormat = audioFormat,
@@ -295,6 +311,8 @@ fun GrabberScreen(
                 engineStatus = engineStatus,
                 isUpdatingEngine = isUpdatingEngine,
                 onUpdateEngineClick = onUpdateEngineClick,
+                onCheckAppUpdateClick = onCheckAppUpdateClick,
+                onInstallUpdateClick = onInstallUpdateClick,
                 onImportCookiesClick = onImportCookiesClick,
                 onDeleteCookiesClick = onDeleteCookiesClick,
               )
@@ -331,6 +349,7 @@ private fun HomeTabContent(
   wifiOnlyEnabled: Boolean,
   onWifiOnlyChange: (Boolean) -> Unit,
   engineStatus: EngineStatus,
+  hasAppUpdate: Boolean,
   downloads: List<DownloadItem>,
   activeCount: Int,
   onPasteClick: () -> Unit,
@@ -359,7 +378,10 @@ private fun HomeTabContent(
   ) {
     item {
       ClayHeaderBar(
-        hasUpdateDot = engineStatus is EngineStatus.Updating || engineStatus is EngineStatus.FallbackOnly,
+        hasUpdateDot =
+          hasAppUpdate ||
+            engineStatus is EngineStatus.Updating ||
+            engineStatus is EngineStatus.FallbackOnly,
         onBellClick = onBellClick,
         onSettingsClick = onOpenSettings,
       )

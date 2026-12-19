@@ -38,8 +38,25 @@ class GrabberBridgeReceiver : BroadcastReceiver() {
           downloadPlaylist = prefs.downloadPlaylist,
           embedSubtitles = prefs.embedSubtitles,
         )
-      DownloadService.enqueue(context, item.id)
-      Toast.makeText(context, "جاري التحميل عبر Grabber…", Toast.LENGTH_SHORT).show()
+      val started =
+        runCatching {
+          DownloadService.enqueue(context, item.id)
+          true
+        }.getOrDefault(false)
+
+      if (started) {
+        Toast.makeText(context, "جاري التحميل عبر Grabber…", Toast.LENGTH_SHORT).show()
+      } else {
+        // Android 12–17 background restriction fallback (e.g. OxygenOS)
+        val launch =
+          Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            setPackage(context.packageName)
+            putExtra(Intent.EXTRA_TEXT, url)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+          }
+        context.startActivity(launch)
+      }
     }.onFailure { err ->
       Log.e(TAG, "Failed to start background download from LSPosed hook", err)
     }

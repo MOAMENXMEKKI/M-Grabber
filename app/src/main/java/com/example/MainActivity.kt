@@ -24,6 +24,7 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
+import com.example.data.AppUpdateState
 import com.example.data.AudioFormat
 import com.example.data.DownloadItem
 import com.example.data.DownloadMode
@@ -32,6 +33,7 @@ import com.example.data.EngineStatus
 import com.example.data.GrabberPreferences
 import com.example.data.MediaFilesRepository
 import com.example.data.SavedMediaFile
+import com.example.data.UpdateManager
 import com.example.data.VideoQuality
 import com.example.engine.UrlSupport
 import com.example.engine.YoutubeDlRunner
@@ -58,6 +60,8 @@ class MainActivity : ComponentActivity() {
   private var wifiOnlyEnabled by mutableStateOf(false)
   private var downloadPlaylistEnabled by mutableStateOf(false)
   private var embedSubtitlesEnabled by mutableStateOf(false)
+  private var autoCheckUpdatesEnabled by mutableStateOf(true)
+  private var isFacebookInstalled by mutableStateOf(false)
   private var hasCookies by mutableStateOf(false)
   private var cookiesSizeLabel by mutableStateOf("")
   private var isUpdatingEngine by mutableStateOf(false)
@@ -92,6 +96,7 @@ class MainActivity : ComponentActivity() {
     prefs = GrabberPreferences(this)
     loadPrefsIntoState()
     refreshCookiesState()
+    isFacebookInstalled = UpdateManager.isFacebookInstalled(this)
 
     requestNotificationPermissionIfNeeded()
     handleIncomingIntent(intent)
@@ -103,10 +108,14 @@ class MainActivity : ComponentActivity() {
     setContent {
       val downloads by DownloadState.items.collectAsStateWithLifecycle()
       val engineStatus by DownloadState.engineStatus.collectAsStateWithLifecycle()
+      val updateState by UpdateManager.updateState.collectAsStateWithLifecycle()
+      val hookConfigVersion by UpdateManager.hookConfigVersion.collectAsStateWithLifecycle()
 
       LaunchedEffect(activeTab) {
         if (activeTab == GrabberTab.FILES) {
           refreshSavedFiles()
+        } else if (activeTab == GrabberTab.SETTINGS) {
+          isFacebookInstalled = UpdateManager.isFacebookInstalled(this@MainActivity)
         }
       }
 
@@ -157,6 +166,14 @@ class MainActivity : ComponentActivity() {
             embedSubtitlesEnabled = enabled
             prefs.embedSubtitles = enabled
           },
+          autoCheckUpdatesEnabled = autoCheckUpdatesEnabled,
+          onAutoCheckUpdatesChange = { enabled ->
+            autoCheckUpdatesEnabled = enabled
+            prefs.autoCheckUpdates = enabled
+          },
+          updateState = updateState,
+          hookConfigVersion = hookConfigVersion,
+          isFacebookInstalled = isFacebookInstalled,
           hasCookies = hasCookies,
           cookiesSizeLabel = cookiesSizeLabel,
           engineStatus = engineStatus,
@@ -171,6 +188,14 @@ class MainActivity : ComponentActivity() {
             showMessage("يدعم التحميل من $platformName بأعلى جودة متاحة")
           },
           onUpdateEngineClick = { updateEngineManually() },
+          onCheckAppUpdateClick = { checkUpdatesAndConfigManually() },
+          onInstallUpdateClick = { info ->
+            val ok = UpdateManager.startApkDownloadOrOpenPage(this@MainActivity, info)
+            showMessage(
+              if (ok) "جاري تنزيل التحديث ${info.latestVersion}…"
+              else "تعذّر فتح رابط التحديث",
+            )
+          },
           onImportCookiesClick = {
             cookiesPickerLauncher.launch(arrayOf("text/plain", "application/octet-stream", "*/*"))
           },
@@ -240,6 +265,7 @@ class MainActivity : ComponentActivity() {
     wifiOnlyEnabled = prefs.wifiOnly
     downloadPlaylistEnabled = prefs.downloadPlaylist
     embedSubtitlesEnabled = prefs.embedSubtitles
+    autoCheckUpdatesEnabled = prefs.autoCheckUpdates
     videoQuality = prefs.videoQuality
     audioFormat = prefs.audioFormat
   }
@@ -329,6 +355,22 @@ class MainActivity : ComponentActivity() {
       DownloadState.setEngineStatus(if (ok) EngineStatus.Updated else EngineStatus.Ready)
       isUpdatingEngine = false
       showMessage(if (ok) "تم تحديث yt-dlp إلى أحدث إصدار بنجاح" else "تعذّر التحديث الآن — تأكد من الاتصال بالإنترنت")
+    }
+  }
+
+  private fun checkUpdatesAndConfigManually() {
+    lifecycleScope.launch {
+      val configUpdated = UpdateManager.refreshHookConfig(this@MainActivity)
+      when (val result = UpdateManager.checkForAppUpdate(this@MainActivity, userInitiated = true)) {
+        is AppUpdateState.UpdateAvailable ->
+          showMessage("يتوفر إصدار جديد (${result.latestVersion}) — اضغط تنزيل للتحديث")
+        is AppUpdateState.UpToDate -> {
+          val extra = if (configUpdated) " وتم تحديث قواعد فيسبوك" else ""
+          showMessage("التطبيق محدّث (v${result.currentVersion})$extra")
+        }
+        is AppUpdateState.Error -> showMessage(result.message)
+        else -> Unit
+      }
     }
   }
 

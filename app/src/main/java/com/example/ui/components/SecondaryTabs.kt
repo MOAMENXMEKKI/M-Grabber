@@ -33,6 +33,7 @@ import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.PlaylistPlay
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.UploadFile
 import androidx.compose.material.icons.rounded.Videocam
 import androidx.compose.material.icons.rounded.Wifi
@@ -57,6 +58,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.BuildConfig
+import com.example.data.AppUpdateState
 import com.example.data.AudioFormat
 import com.example.data.DownloadItem
 import com.example.data.DownloadStatus
@@ -388,6 +391,11 @@ fun SettingsTabContent(
   onDownloadPlaylistChange: (Boolean) -> Unit,
   embedSubtitlesEnabled: Boolean,
   onEmbedSubtitlesChange: (Boolean) -> Unit,
+  autoCheckUpdatesEnabled: Boolean,
+  onAutoCheckUpdatesChange: (Boolean) -> Unit,
+  updateState: AppUpdateState,
+  hookConfigVersion: Int,
+  isFacebookInstalled: Boolean,
   videoQuality: VideoQuality,
   onVideoQualityChange: (VideoQuality) -> Unit,
   audioFormat: AudioFormat,
@@ -397,6 +405,8 @@ fun SettingsTabContent(
   engineStatus: EngineStatus,
   isUpdatingEngine: Boolean,
   onUpdateEngineClick: () -> Unit,
+  onCheckAppUpdateClick: () -> Unit,
+  onInstallUpdateClick: (AppUpdateState.UpdateAvailable) -> Unit,
   onImportCookiesClick: () -> Unit,
   onDeleteCookiesClick: () -> Unit,
   modifier: Modifier = Modifier,
@@ -845,25 +855,156 @@ fun SettingsTabContent(
       }
     }
 
-    // LSPosed Facebook module setup card
+    // LSPosed Facebook module + Auto-Update card
     item {
+      val updateLabel =
+        when (updateState) {
+          AppUpdateState.Idle -> "الإصدار الحالي v${BuildConfig.VERSION_NAME} • قواعد فيسبوك v$hookConfigVersion"
+          AppUpdateState.Checking -> "جاري التحقق من التحديثات وتحديث قواعد فيسبوك…"
+          is AppUpdateState.UpToDate ->
+            "لديك أحدث إصدار v${updateState.currentVersion} • قواعد v$hookConfigVersion"
+          is AppUpdateState.UpdateAvailable ->
+            "يتوفر تحديث جديد ${updateState.latestVersion} جاهز للتنزيل!"
+          is AppUpdateState.Error -> updateState.message
+        }
+      val isCheckingUpdate = updateState is AppUpdateState.Checking
+
       Box(
         modifier = Modifier.fillMaxWidth().claySurface(cornerRadius = 24.dp, elevation = 6.dp).padding(16.dp),
       ) {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-          Text(
-            text = "إضافة LSPosed داخل فيسبوك",
-            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-            color = ClayInk,
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+          ) {
+            Box(
+              modifier =
+                Modifier.size(44.dp).clayColoredButton(
+                  cornerRadius = 14.dp,
+                  topColor = CoralTop,
+                  bottomColor = CoralBase,
+                  lipColor = CoralDeep,
+                  shadowColor = CoralShadow.copy(alpha = 0.35f),
+                  elevation = 4.dp,
+                ),
+              contentAlignment = Alignment.Center,
+            ) {
+              Icon(
+                imageVector = Icons.Rounded.SystemUpdate,
+                contentDescription = null,
+                tint = Color.White,
+                modifier = Modifier.size(22.dp),
+              )
+            }
+            Column(modifier = Modifier.weight(1f)) {
+              Text(
+                text = "إضافة LSPosed والتحديث التلقائي",
+                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                color = ClayInk,
+              )
+              Text(
+                text = updateLabel,
+                style = MaterialTheme.typography.bodySmall,
+                color = if (updateState is AppUpdateState.UpdateAvailable) CoralDeep else ClayInkMuted,
+              )
+            }
+          }
+
+          Box(
+            modifier =
+              Modifier.clip(RoundedCornerShape(999.dp))
+                .background(if (isFacebookInstalled) TealSoftBg else CoralTop.copy(alpha = 0.16f))
+                .padding(horizontal = 12.dp, vertical = 5.dp),
+          ) {
+            Text(
+              text =
+                if (isFacebookInstalled) {
+                  "فيسبوك مُثبّت على الجهاز — جاهز لحقن الزر"
+                } else {
+                  "لم يُعثر على فيسبوك / فيسبوك لايت"
+                },
+              style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+              color = if (isFacebookInstalled) TealSoftText else CoralDeep,
+            )
+          }
+
+          ClaySwitchSettingRow(
+            title = "فحص التحديثات تلقائياً",
+            subtitle = "تحديث قواعد أزرار فيسبوك وفحص إصدارات Grabber عند الفتح",
+            checked = autoCheckUpdatesEnabled,
+            onCheckedChange = onAutoCheckUpdatesChange,
+            icon = Icons.Rounded.AutoAwesome,
+            isTealBadge = true,
+            switchTag = "settings_auto_update_switch",
           )
-          Text(
-            text = "يحتوي تطبيق Grabber على وحدة LSPosed مدمجة تضيف زر تحميل داخل شريط فيسبوك (المنشورات والفيديو وReels) دون الاعتماد على أسماء كلاسات مشوّشة.",
-            style = MaterialTheme.typography.bodySmall,
-            color = ClayInkMuted,
-          )
+
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+          ) {
+            Box(
+              modifier =
+                Modifier.weight(1f)
+                  .height(46.dp)
+                  .clayColoredButton(
+                    cornerRadius = 15.dp,
+                    topColor = TealTop,
+                    bottomColor = TealBase,
+                    lipColor = TealDeep,
+                    shadowColor = TealShadow.copy(alpha = 0.35f),
+                    elevation = 4.dp,
+                  )
+                  .clip(RoundedCornerShape(15.dp))
+                  .testTag("check_app_update_button")
+                  .clickable(enabled = !isCheckingUpdate, onClick = onCheckAppUpdateClick),
+              contentAlignment = Alignment.Center,
+            ) {
+              if (isCheckingUpdate) {
+                CircularProgressIndicator(
+                  modifier = Modifier.size(18.dp),
+                  strokeWidth = 2.dp,
+                  color = Color.White,
+                )
+              } else {
+                Text(
+                  text = "تحقق من التحديث الآن",
+                  style = MaterialTheme.typography.labelLarge,
+                  color = Color.White,
+                )
+              }
+            }
+
+            if (updateState is AppUpdateState.UpdateAvailable) {
+              Box(
+                modifier =
+                  Modifier.weight(1f)
+                    .height(46.dp)
+                    .clayColoredButton(
+                      cornerRadius = 15.dp,
+                      topColor = CoralTop,
+                      bottomColor = CoralBase,
+                      lipColor = CoralDeep,
+                      shadowColor = CoralShadow.copy(alpha = 0.4f),
+                      elevation = 4.dp,
+                    )
+                    .clip(RoundedCornerShape(15.dp))
+                    .testTag("install_app_update_button")
+                    .clickable { onInstallUpdateClick(updateState) },
+                contentAlignment = Alignment.Center,
+              ) {
+                Text(
+                  text = "تنزيل ${updateState.latestVersion}",
+                  style = MaterialTheme.typography.labelLarge,
+                  color = Color.White,
+                )
+              }
+            }
+          }
+
           ClayDashedDivider(modifier = Modifier.padding(vertical = 2.dp))
           Text(
-            text = "1. افتح LSPosed Manager وفعّل وحدة Grabber\n2. حدّد فيسبوك (Facebook / Facebook Lite) ضمن النطاق\n3. أوقف فيسبوك إجبارياً وأعد فتحه ليظهر الزر داخل الشريط",
+            text = "1. افتح LSPosed Manager وفعّل وحدة Grabber\n2. حدّد فيسبوك (Facebook / Facebook Lite) ضمن النطاق\n3. أوقف فيسبوك إجبارياً وأعد فتحه — يظهر الزر في أعلى يسار أيقونة البحث، ويمكن سحبه لأي مكان (والضغط المطوّل يعيده لمكانه التلقائي)",
             style = MaterialTheme.typography.bodySmall,
             color = ClayInk,
           )

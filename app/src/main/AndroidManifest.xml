@@ -8,6 +8,11 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
 
+    <queries>
+        <package android:name="com.facebook.katana" />
+        <package android:name="com.facebook.lite" />
+    </queries>
+
     <application
         android:name=".GrabberApplication"
         android:allowBackup="true"
@@ -73,6 +78,12 @@
                 <action android:name="com.aistudio.grabber.ACTION_HOOK_DOWNLOAD" />
             </intent-filter>
         </receiver>
+
+        <provider
+            android:name=".service.HookConfigProvider"
+            android:authorities="com.aistudio.grabber.xkmqzp.hookconfig"
+            android:exported="true"
+            android:readPermission="android.permission.INTERNET" />
     </application>
 
 </manifest>

@@ -39,6 +39,12 @@ class GrabberPreferences(context: Context) {
       prefs.edit().putBoolean(KEY_SUBTITLES, value).apply()
     }
 
+  var autoCheckUpdates: Boolean
+    get() = prefs.getBoolean(KEY_AUTO_CHECK_UPDATES, true)
+    set(value) {
+      prefs.edit().putBoolean(KEY_AUTO_CHECK_UPDATES, value).apply()
+    }
+
   var videoQuality: VideoQuality
     get() =
       runCatching {
@@ -99,6 +105,7 @@ class GrabberPreferences(context: Context) {
     private const val KEY_WIFI_ONLY = "wifi_only"
     private const val KEY_PLAYLIST = "download_playlist"
     private const val KEY_SUBTITLES = "embed_subtitles"
+    private const val KEY_AUTO_CHECK_UPDATES = "auto_check_updates"
     private const val KEY_VIDEO_QUALITY = "video_quality"
     private const val KEY_AUDIO_FORMAT = "audio_format"
     private const val COOKIES_FILE_NAME = "cookies.txt"
